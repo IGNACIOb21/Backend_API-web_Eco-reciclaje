@@ -263,7 +263,22 @@ export async function reenviarCodigo(correo: string): Promise<void> {
   }
 }
 
-export async function iniciarSesion(
+// Todo login fallido dura al menos esto, sea cual sea la causa (correo inexistente, contraseña mala o cuenta
+// antigua validada en Supabase). Así el tiempo de respuesta no revela qué correos existen ni cuáles son antiguos.
+const PAUSA_MINIMA_FALLO_MS = config.NODE_ENV === 'test' ? 0 : 1500;
+
+export async function iniciarSesion(input: LoginInput): Promise<{ usuario: UsuarioPublico; sesion: Sesion }> {
+  const inicio = Date.now();
+  try {
+    return await iniciarSesionSinPausa(input);
+  } catch (e) {
+    const falta = inicio + PAUSA_MINIMA_FALLO_MS - Date.now();
+    if (falta > 0) await new Promise((r) => setTimeout(r, falta));
+    throw e;
+  }
+}
+
+async function iniciarSesionSinPausa(
   input: LoginInput,
 ): Promise<{ usuario: UsuarioPublico; sesion: Sesion }> {
   const r = await pool.query<{
