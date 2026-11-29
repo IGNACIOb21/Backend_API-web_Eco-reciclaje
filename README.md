@@ -1,13 +1,27 @@
-# Rebin v2 — API y panel de administración
+# Rebin v2 — API (backend)
 
-Proyecto unificado de Rebin:
+Backend de Rebin. El panel de administración (frontend) está en su propio repositorio, en la carpeta `API-web_Eco-reciclaje1`.
 
 | Carpeta | Qué es | Origen |
 |---|---|---|
 | `src/` | Web API (Node.js + Express + TypeScript + PostgreSQL) | Login de Joaquín + puntos, materiales y entidades de la API anterior |
-| `admin/` | Panel de administración (React + Vite) | Panel de Johanh |
 | `db/migrations/` | Migraciones SQL de la base | Nuevas (se pueden repetir sin perder datos) |
 | `tests/` | Pruebas automáticas (vitest + supertest) | Login de Joaquín + puntos y panel |
+
+## Con Docker (API + base de datos)
+
+Necesitas Docker Desktop y el archivo `.env` (copia `.env.example` y completa al menos `JWT_SECRET`).
+
+```powershell
+docker compose up -d --build     # API en http://localhost:3000, PostgreSQL en localhost:5434
+docker compose exec api node dist/scripts/seed-admin.js   # primer administrador (ADMIN_EMAIL y ADMIN_PASSWORD del .env)
+docker compose logs -f api       # ver la consola de la API
+docker compose down              # apagar (los datos quedan en el volumen rebin-datos)
+```
+
+Al arrancar, el contenedor aplica las migraciones. Dentro de Docker, `DATABASE_URL`, `DB_SSL`, `PORT` y `CORS_ORIGIN` los fija `docker-compose.yml` (base del contenedor `db`, puerto 3000 y panel en `http://localhost:5173`); el resto se lee del `.env`.
+
+Después levanta el panel desde su carpeta: `cd ..\API-web_Eco-reciclaje1; docker compose up -d --build` → http://localhost:5173
 
 La API se conecta directo a PostgreSQL (`DATABASE_URL`), que puede ser el Supabase del equipo o una base local.
 El inicio de sesión es propio: contraseñas con argon2id, verificación del correo con un código de 6 dígitos y tokens JWT con refresh rotativo. **Ya no se usa Supabase Auth.**
@@ -24,13 +38,7 @@ npm run db:seed-admin            # crea el primer administrador (usa ADMIN_EMAIL
 npm run dev                      # API en http://localhost:3000
 ```
 
-Panel de administración (en otra terminal):
-
-```powershell
-npm run admin:instalar
-Copy-Item admin/.env.example admin/.env
-npm run admin:dev                # http://localhost:5173
-```
+Panel de administración: ver el README de `API-web_Eco-reciclaje1`.
 
 Entra al panel con la cuenta de `db:seed-admin`. Solo entran cuentas con rol `administrador` (o `super_admin`).
 

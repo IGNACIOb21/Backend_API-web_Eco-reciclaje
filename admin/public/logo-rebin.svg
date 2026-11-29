@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <!-- Logo de Rebin: símbolo de reciclaje sobre el recuadro verde lima (igual que en el inicio de sesión). -->
-  <rect width="64" height="64" rx="16" fill="#c8ed95"/>
-  <text x="32" y="33" text-anchor="middle" dominant-baseline="central" fill="#193d2a"
-        font-family="'Segoe UI Symbol', 'Noto Sans Symbols 2', 'Apple Symbols', 'DejaVu Sans', sans-serif"
-        font-size="46">&#9851;&#xFE0E;</text>
-</svg>

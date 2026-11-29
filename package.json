@@ -14,9 +14,6 @@
     "test": "vitest run",
     "db:migrate": "tsx scripts/migrar.ts",
     "db:seed-admin": "tsx scripts/seed-admin.ts",
-    "admin:instalar": "npm --prefix admin install",
-    "admin:dev": "npm --prefix admin run dev",
-    "admin:build": "npm --prefix admin run build",
     "smtp:probar": "tsx scripts/testEmail.ts"
   },
   "dependencies": {

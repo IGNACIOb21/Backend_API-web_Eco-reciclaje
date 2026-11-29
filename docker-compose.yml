@@ -1,0 +1,37 @@
+# API de Rebin en http://localhost:3000 con su propia base PostgreSQL.
+# El panel va en el otro repositorio (API-web_Eco-reciclaje1) y se levanta con su docker compose.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: rebin
+    volumes:
+      - rebin-datos:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5434:5432"   # para conectarte desde tu PC (pgAdmin, DBeaver...)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d rebin"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    env_file: .env   # JWT_SECRET, SMTP, ADMIN_*, SUPABASE_*...
+    environment:     # estas reemplazan a las del .env dentro del contenedor
+      DATABASE_URL: postgres://postgres:postgres@db:5432/rebin
+      DB_SSL: "false"
+      PORT: "3000"
+      CORS_ORIGIN: http://localhost:5173
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  rebin-datos:
