@@ -92,3 +92,29 @@ export interface FiltrosPuntos extends ParametrosLista {
   comuna?: string
   categoria_residuo_id?: number
 }
+
+// ---------- Gestión de puntos (funciones del panel anterior) ----------
+export interface ResumenPuntos {
+  total: number
+  operativos: number
+  desactivados: number
+}
+
+export interface ListaPuntos extends Paginado<PuntoReciclaje> {
+  resumen?: ResumenPuntos
+}
+
+export interface EntidadSimple {
+  entidad_administradora_id: number
+  nombre: string
+}
+
+export interface NuevoPunto {
+  nombre_punto: string
+  direccion_completa: string
+  comuna: string
+  coordenada_latitud: number
+  coordenada_longitud: number
+  entidad_administradora_id: number
+  materiales: number[]
+}

@@ -176,9 +176,17 @@ export async function listarPuntosPanel(f: FiltrosPuntos) {
       LIMIT $5 OFFSET $6`,
     [...parametros, f.por_pagina, (f.pagina - 1) * f.por_pagina],
   );
+  // Totales de toda la red (sin filtros) para las tarjetas de resumen del panel.
+  const resumen = await pool.query<{ total: number; operativos: number; desactivados: number }>(
+    `SELECT count(*)::int AS total,
+            count(*) FILTER (WHERE estado_operativo::text = 'operativo')::int AS operativos,
+            count(*) FILTER (WHERE estado_operativo::text = 'fuera_servicio')::int AS desactivados
+       FROM punto_reciclaje`,
+  );
   return {
     datos: r.rows,
     paginacion: { pagina: f.pagina, por_pagina: f.por_pagina, total: total.rows[0]!.total },
+    resumen: resumen.rows[0]!,
   };
 }
 

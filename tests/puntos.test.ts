@@ -169,6 +169,11 @@ describe('panel de administración', () => {
     expect(r.status).toBe(200);
     expect(r.body.paginacion).toMatchObject({ pagina: 1, por_pagina: 10 });
     expect(r.body.paginacion.total).toBe(r.body.datos.length);
+    expect(r.body.resumen).toEqual({
+      total: r.body.datos.length,
+      operativos: r.body.datos.filter((x: { estado_operativo: string }) => x.estado_operativo === 'operativo').length,
+      desactivados: r.body.datos.filter((x: { estado_operativo: string }) => x.estado_operativo === 'fuera_servicio').length,
+    });
     const p = r.body.datos[0];
     expect(p).toMatchObject({
       punto_reciclaje_id: expect.any(Number),
