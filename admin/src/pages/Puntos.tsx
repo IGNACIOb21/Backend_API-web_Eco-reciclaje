@@ -26,6 +26,7 @@ export function Puntos() {
 
   return (
     <>
+      <div className="eyebrow">Gestión de la red</div>
       <h1>Puntos de reciclaje</h1>
       <p className="subtitulo">
         {sesion?.alcance === 'entidad' ? 'Puntos de tu entidad.' : 'Todos los puntos de la plataforma.'}

@@ -15,8 +15,9 @@ export function PanelLayout() {
       <aside className={`lateral ${menuAbierto ? 'abierto' : ''}`}>
         <div className="marca">
           <span className="marca-logo" aria-hidden>♻</span>
-          <span className="marca-nombre">Rebin</span>
+          <span className="marca-nombre">rebin <span className="marca-sufijo">admin</span></span>
         </div>
+        <div className="lateral-titulo">GESTIÓN</div>
         <nav onClick={() => setMenuAbierto(false)}>
           {visibles.map((s) => (
             <NavLink key={s.ruta} to={s.ruta} end={s.ruta === '/'} className="enlace">
@@ -34,6 +35,7 @@ export function PanelLayout() {
       <div className="contenido">
         <header className="barra-superior">
           <button className="boton-menu" onClick={() => setMenuAbierto((v) => !v)} aria-label="Abrir menú">☰</button>
+          <span className="eyebrow">Panel de administración</span>
         </header>
         <main className="principal">
           <Outlet />

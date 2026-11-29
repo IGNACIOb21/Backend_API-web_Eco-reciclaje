@@ -1,7 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthContext'
-import '@fontsource-variable/bricolage-grotesque'
-import '@fontsource-variable/public-sans'
 import './auth/auth.css'
 import { RequiereUsuario, RutaProtegida, SoloVisitantes } from './components/RutaProtegida'
 import { PanelLayout } from './layout/PanelLayout'

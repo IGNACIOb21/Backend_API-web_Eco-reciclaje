@@ -23,12 +23,8 @@ export function AuthLayout({ children }: { children: ReactNode }) {
     <div className="auth login">
       <aside className="brand">
         <div className="wordmark">
-          <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="8" fill="#1B7A46" />
-            <rect x="7" y="9" width="18" height="4" rx="2" fill="#fff" />
-            <circle cx="16" cy="21" r="3" fill="#fff" />
-          </svg>
-          Rebin
+          <span className="wordmark-logo" aria-hidden="true">♻</span>
+          <span>rebin <small>admin</small></span>
         </div>
         <h2>Recicla, suma puntos y canjéalos por beneficios.</h2>
         <p>Una red de puntos de reciclaje con una sola cuenta: la misma para la app y para este sitio.</p>
