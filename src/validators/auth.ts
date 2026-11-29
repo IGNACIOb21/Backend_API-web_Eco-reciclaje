@@ -26,12 +26,26 @@ export const registroSchema = z.object({
   identificador_dispositivo: dispositivo,
 });
 
-export const loginSchema = z.object({
-  correo_electronico: correo,
-  // En el login no se exige el largo mínimo: solo que venga algo.
-  contrasena: z.string({ error: 'La contraseña es obligatoria' }).min(1).max(128),
-  identificador_dispositivo: dispositivo,
-});
+// Acepta también los nombres del login anterior ({ email, password }) para no romper a quien ya lo usaba.
+const nombresAnteriores = (cuerpo: unknown) => {
+  if (!cuerpo || typeof cuerpo !== 'object') return cuerpo;
+  const b = cuerpo as Record<string, unknown>;
+  return {
+    correo_electronico: b.correo_electronico ?? b.email,
+    contrasena: b.contrasena ?? b.password,
+    identificador_dispositivo: b.identificador_dispositivo,
+  };
+};
+
+export const loginSchema = z.preprocess(
+  nombresAnteriores,
+  z.object({
+    correo_electronico: correo,
+    // En el login no se exige el largo mínimo: solo que venga algo.
+    contrasena: z.string({ error: 'La contraseña es obligatoria' }).min(1).max(128),
+    identificador_dispositivo: dispositivo,
+  }),
+);
 
 export const refreshSchema = z.object({
   refresh_token: z.string({ error: 'Falta refresh_token' }).min(20).max(200),

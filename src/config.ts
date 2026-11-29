@@ -19,6 +19,14 @@ const esquema = z.object({
   SMTP_USER: z.string().optional().transform((v) => v?.trim() || undefined),
   SMTP_PASS: z.string().optional().transform((v) => v || undefined),
   MAIL_FROM: z.string().default('Rebin <no-reply@rebin.local>'),
+  // Login de la versión anterior: las cuentas creadas con Supabase Auth se validan contra Supabase
+  // la primera vez. Opcional: sin estas dos variables, solo existe el login propio.
+  SUPABASE_URL: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim().replace(/\/$/, '') || undefined)
+    .refine((v) => !v || /^https:\/\//.test(v) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(v), 'SUPABASE_URL debe usar https'),
+  SUPABASE_PUBLISHABLE_KEY: z.string().optional().transform((v) => v?.trim() || undefined),
 });
 
 const resultado = esquema.safeParse(process.env);
@@ -35,6 +43,12 @@ if (!resultado.success) {
 // En producción los códigos tienen que llegar a correos reales: sin SMTP no se arranca.
 if (resultado.data.NODE_ENV === 'production' && !resultado.data.SMTP_HOST) {
   console.error('Configuración inválida. Falta SMTP_HOST: en producción se necesita un servicio de correo (ver .env.example).');
+  process.exit(1);
+}
+
+// Supabase va completo o no va: con solo una de las dos variables, el login antiguo no puede funcionar.
+if (!!resultado.data.SUPABASE_URL !== !!resultado.data.SUPABASE_PUBLISHABLE_KEY) {
+  console.error('Configuración inválida. SUPABASE_URL y SUPABASE_PUBLISHABLE_KEY van juntas (o ninguna de las dos).');
   process.exit(1);
 }
 

@@ -6,6 +6,7 @@ import { pool, transaccion, type Consulta } from '../db.js';
 import { conflicto, ErrorApi, noAutenticado, noEncontrado, prohibido } from '../lib/errors.js';
 import { firmarAcceso, generarRefresh, hashRefresh } from '../lib/tokens.js';
 import { enviarCodigoVerificacion } from '../lib/correo.js';
+import { supabaseConfigurado, verificarEnSupabase } from '../lib/supabase.js';
 import type { LoginInput, RegistroInput, VerificarInput } from '../validators/auth.js';
 
 // argon2id con los parámetros recomendados por OWASP (19 MiB, 2 pasadas, 1 hilo).
@@ -272,18 +273,39 @@ export async function iniciarSesion(
     contrasena_hash: string | null;
     activo: boolean | null;
     correo_verificado_en: Date | null;
+    auth_id: string | null;
   }>(
-    `SELECT usuario_id, nombre_usuario, correo_electronico, contrasena_hash, activo, correo_verificado_en
-       FROM usuario WHERE lower(correo_electronico) = $1`,
+    `SELECT u.usuario_id, u.nombre_usuario, u.correo_electronico, u.contrasena_hash, u.activo, u.correo_verificado_en,
+            to_jsonb(u) ->> 'auth_id' AS auth_id
+       FROM usuario u WHERE lower(u.correo_electronico) = $1`,
     [input.correo_electronico],
   );
   const u = r.rows[0];
 
-  // Siempre se verifica un hash, exista o no el usuario: mismo tiempo y mismo mensaje.
-  const valido = await argon2
-    .verify(u?.contrasena_hash ?? (await obtenerHashFalso()), input.contrasena)
-    .catch(() => false);
-  if (!u || !u.contrasena_hash || !valido) throw noAutenticado('Correo o contraseña incorrectos');
+  // Cuenta antigua de Supabase Auth (login de la versión anterior): aún no tiene contraseña propia.
+  if (u && !u.contrasena_hash && u.auth_id && supabaseConfigurado()) {
+    const cuenta = await verificarEnSupabase(input.correo_electronico, input.contrasena);
+    if (!cuenta || cuenta.id !== u.auth_id) throw noAutenticado('Correo o contraseña incorrectos');
+    if (!u.activo) throw prohibido('La cuenta está desactivada');
+    // La contraseña es correcta: se guarda como propia (argon2id). Desde ahora entra sin pasar por Supabase.
+    const hash = await argon2.hash(input.contrasena, OPCIONES_ARGON);
+    const act = await pool.query<{ correo_verificado_en: Date | null }>(
+      `UPDATE usuario
+          SET contrasena_hash = $2,
+              correo_verificado_en = coalesce(correo_verificado_en, CASE WHEN $3 THEN now() END)
+        WHERE usuario_id = $1 AND contrasena_hash IS NULL
+        RETURNING correo_verificado_en`,
+      [u.usuario_id, hash, cuenta.correoConfirmado],
+    );
+    u.contrasena_hash = hash;
+    u.correo_verificado_en = act.rows[0]?.correo_verificado_en ?? u.correo_verificado_en;
+  } else {
+    // Siempre se verifica un hash, exista o no el usuario: mismo tiempo y mismo mensaje.
+    const valido = await argon2
+      .verify(u?.contrasena_hash ?? (await obtenerHashFalso()), input.contrasena)
+      .catch(() => false);
+    if (!u || !u.contrasena_hash || !valido) throw noAutenticado('Correo o contraseña incorrectos');
+  }
 
   if (!u.activo) throw prohibido('La cuenta está desactivada');
   if (!u.correo_verificado_en) {

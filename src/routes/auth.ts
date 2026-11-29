@@ -64,7 +64,8 @@ authRouter.post('/login', limiteAuth, validarBody(loginSchema), async (req, res,
   }
 });
 
-authRouter.post('/refresh', validarBody(refreshSchema), async (req, res, next) => {
+// /refrescar es el nombre que usaba la versión anterior.
+authRouter.post(['/refresh', '/refrescar'], validarBody(refreshSchema), async (req, res, next) => {
   try {
     res.json(await auth.refrescar(req.body.refresh_token));
   } catch (e) {

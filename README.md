@@ -55,7 +55,7 @@ Si la tabla `usuario` ya existe (el Supabase del equipo), `0001` y `0002` se sal
 
 > ⚠️ **Antes de ejecutar `db:migrate` sobre el Supabase compartido**, acuérdalo con el equipo y haz un respaldo. La migración permite cuentas sin `auth_id` y crea un índice único por correo (si hay correos repetidos, falla sin aplicar ese cambio).
 >
-> Las cuentas antiguas de Supabase Auth **no conservan su contraseña** (Supabase la guarda en otro formato). Para un administrador antiguo: `npm run db:seed-admin` con su correo le asigna una contraseña nueva y mantiene sus roles.
+> **Cuentas antiguas de Supabase Auth (login de la versión anterior):** con `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY` en el `.env`, entran con su contraseña de siempre. La API la comprueba en Supabase la primera vez, la guarda como propia (argon2id) y desde entonces ya no consulta a Supabase. Sin esas variables, `npm run db:seed-admin` con su correo le asigna una contraseña nueva y mantiene sus roles.
 
 ## Endpoints (`/api/v1`)
 
@@ -79,8 +79,8 @@ Errores siempre con la forma `{ "error": { "codigo", "mensaje", "detalles" } }`.
 | POST | `/auth/registro` | `{ nombre_usuario, correo_electronico, contrasena }` | 201 `{ correo_electronico, codigo_enviado, ... }` (envía el código por correo) |
 | POST | `/auth/verificar-correo` | `{ correo_electronico, codigo }` | `{ usuario, sesion }` |
 | POST | `/auth/reenviar-codigo` | `{ correo_electronico }` | 204 |
-| POST | `/auth/login` | `{ correo_electronico, contrasena }` | `{ usuario, sesion: { access_token, refresh_token, expires_in } }` |
-| POST | `/auth/refresh` | `{ refresh_token }` | `{ access_token, refresh_token, expires_in }` |
+| POST | `/auth/login` | `{ correo_electronico, contrasena }` (también `{ email, password }`, como antes) | `{ usuario, sesion: { access_token, refresh_token, expires_in } }` |
+| POST | `/auth/refresh` (o `/auth/refrescar`, como antes) | `{ refresh_token }` | `{ access_token, refresh_token, expires_in }` |
 | POST | `/auth/logout` | `{ refresh_token }` | 204 |
 | POST | `/auth/logout-todo` | Bearer | 204 |
 | GET | `/auth/me` | Bearer | `{ usuario }` |

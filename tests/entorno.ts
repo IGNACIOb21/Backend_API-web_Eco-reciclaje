@@ -7,3 +7,6 @@ process.env.DATABASE_URL =
 process.env.DB_SSL = 'false';
 process.env.JWT_SECRET = 'secreto-solo-para-pruebas-de-al-menos-32-caracteres';
 delete process.env.SMTP_HOST;
+// Las pruebas nunca llaman al Supabase real (login-supabase.test.ts usa uno falso).
+delete process.env.SUPABASE_URL;
+delete process.env.SUPABASE_PUBLISHABLE_KEY;
