@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext'
 import { AuthLayout, AvisoLento, Campo, CampoClave, detallesDe, useLento } from '../components/AuthUI'
 import { API_SIMULADA } from '../config'
 import { ErrorApi } from '../services/api'
+import { recordarContrasenaPendiente } from '../services/auth'
 
 type Campos = { correo_electronico?: string; contrasena?: string }
 
@@ -35,7 +36,8 @@ export function Login() {
       await entrar(correo.trim(), contrasena, recordar)
     } catch (err) {
       if (err instanceof ErrorApi && err.codigo === 'CORREO_NO_VERIFICADO') {
-        // La contraseña era correcta: se lleva a la persona a escribir el código.
+        // La contraseña era correcta: se lleva a la persona a escribir el código (sin volver a pedirla).
+        recordarContrasenaPendiente(correo, contrasena)
         navigate('/verificar-correo', { state: { correo: correo.trim(), aviso: err.message } })
       } else if (err instanceof ErrorApi && err.estado === 422) {
         const d = detallesDe(err)

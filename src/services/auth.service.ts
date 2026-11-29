@@ -195,8 +195,9 @@ export async function verificarCorreo(
       correo_electronico: string | null;
       activo: boolean | null;
       verificado: boolean;
+      contrasena_hash: string | null;
     }>(
-      `SELECT usuario_id, nombre_usuario, correo_electronico, activo,
+      `SELECT usuario_id, nombre_usuario, correo_electronico, activo, contrasena_hash,
               correo_verificado_en IS NOT NULL AS verificado
          FROM usuario WHERE lower(correo_electronico) = $1 FOR UPDATE`,
       [input.correo_electronico],
@@ -220,7 +221,13 @@ export async function verificarCorreo(
       Buffer.from(cod.codigo_hash, 'hex'),
       Buffer.from(hashCodigo(usr.usuario_id, input.codigo), 'hex'),
     );
-    if (!correcto) {
+    // Además del código se exige la contraseña de la cuenta: así quien confirma el correo es quien eligió
+    // la contraseña. Si otra persona volvió a registrar el correo con la suya, el dueño del correo no la
+    // conoce y no puede confirmarla "sin querer" (y quien la conoce no recibe el código).
+    const claveCorrecta = usr.contrasena_hash
+      ? await argon2.verify(usr.contrasena_hash, input.contrasena).catch(() => false)
+      : false;
+    if (!correcto || !claveCorrecta) {
       await c.query('UPDATE codigo_verificacion SET intentos = intentos + 1 WHERE codigo_verificacion_id = $1', [
         cod.codigo_verificacion_id,
       ]);
@@ -269,8 +276,8 @@ export async function verificarCorreo(
         422,
         'CODIGO_INCORRECTO',
         restantes > 0
-          ? `El código no es correcto. Te quedan ${restantes} ${restantes === 1 ? 'intento' : 'intentos'}`
-          : 'El código no es correcto. Pide uno nuevo',
+          ? `El código o la contraseña no son correctos. Te quedan ${restantes} ${restantes === 1 ? 'intento' : 'intentos'}`
+          : 'El código o la contraseña no son correctos. Pide un código nuevo',
       );
   }
 }

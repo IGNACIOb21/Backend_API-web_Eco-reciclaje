@@ -25,8 +25,8 @@ async function registrarSinVerificar() {
   return r.body as { correo_electronico: string; codigo_enviado: boolean };
 }
 
-const verificar = (codigo: string, correo = 'ana@correo.cl') =>
-  api().post('/api/v1/auth/verificar-correo').send({ correo_electronico: correo, codigo });
+const verificar = (codigo: string, correo = 'ana@correo.cl', contrasena = usuario.contrasena) =>
+  api().post('/api/v1/auth/verificar-correo').send({ correo_electronico: correo, codigo, contrasena });
 
 /** Registra y verifica a Ana: devuelve la sesión que entrega la verificación. */
 async function registrarAna() {
@@ -218,6 +218,33 @@ describe('verificación de correo', () => {
     expect(intruso.status).toBe(401);
     const ana = await api().post('/api/v1/auth/login').send({ correo_electronico: 'ana@correo.cl', contrasena: usuario.contrasena });
     expect(ana.status).toBe(200);
+  });
+
+  it('si alguien cambia la contraseña de la cuenta pendiente, Ana no puede confirmarla sin querer', async () => {
+    // Ana se registra; antes de que confirme, un intruso vuelve a registrar su correo con otra contraseña.
+    await registrarSinVerificar();
+    await pool.query("UPDATE codigo_verificacion SET creado_en = now() - interval '2 minutes'");
+    await api().post('/api/v1/auth/registro').send({ ...usuario, nombre_usuario: 'intruso', contrasena: 'clave-del-intruso-1' });
+
+    // A Ana le llega el código nuevo, pero confirmar exige SU contraseña: no corresponde y no se confirma.
+    const r = await verificar(ultimoCodigo());
+    expect(r.status).toBe(422);
+    expect(r.body.error.codigo).toBe('CODIGO_INCORRECTO');
+    expect((await pool.query('SELECT correo_verificado_en FROM usuario')).rows[0].correo_verificado_en).toBeNull();
+
+    // Ana se registra de nuevo y confirma: la cuenta queda con su contraseña; la del intruso no sirve.
+    await pool.query("UPDATE codigo_verificacion SET creado_en = now() - interval '2 minutes'");
+    await api().post('/api/v1/auth/registro').send(usuario);
+    expect((await verificar(ultimoCodigo())).status).toBe(200);
+    const intruso = await api().post('/api/v1/auth/login').send({ correo_electronico: 'ana@correo.cl', contrasena: 'clave-del-intruso-1' });
+    expect(intruso.status).toBe(401);
+  });
+
+  it('confirmar exige la contraseña', async () => {
+    await registrarSinVerificar();
+    const r = await api().post('/api/v1/auth/verificar-correo').send({ correo_electronico: 'ana@correo.cl', codigo: ultimoCodigo() });
+    expect(r.status).toBe(422);
+    expect(r.body.error.detalles).toHaveProperty('contrasena');
   });
 
   it('volver a registrar un correo pendiente respeta la espera para reenviar', async () => {

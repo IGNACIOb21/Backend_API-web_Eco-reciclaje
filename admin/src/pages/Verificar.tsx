@@ -2,9 +2,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
-import { AuthLayout, AvisoLento, Campo, useLento } from '../components/AuthUI'
+import { AuthLayout, AvisoLento, Campo, CampoClave, useLento } from '../components/AuthUI'
 import { ErrorApi } from '../services/api'
-import { reenviarCodigo, verificarCorreo } from '../services/auth'
+import { contrasenaRecordada, olvidarContrasenaPendiente, reenviarCodigo, verificarCorreo } from '../services/auth'
 
 interface Estado {
   correo?: string
@@ -21,6 +21,9 @@ export function Verificar() {
 
   const [correo, setCorreo] = useState(inicial.correo ?? '')
   const [codigo, setCodigo] = useState('')
+  // La contraseña de la cuenta: se toma de memoria si viene de crear la cuenta o del login; si no, se pide.
+  const [recordada] = useState(() => contrasenaRecordada(inicial.correo ?? ''))
+  const [clave, setClave] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(inicial.aviso ?? null)
@@ -42,11 +45,14 @@ export function Verificar() {
     setError(null)
     if (!correoValido) return setError('Escribe el correo con el que te registraste.')
     if (!/^\d{6}$/.test(codigo)) return setError('El código tiene 6 dígitos.')
+    const contrasena = recordada ?? clave
+    if (!contrasena) return setError('Escribe la contraseña con la que creaste la cuenta.')
 
     setEnviando(true)
     try {
       // Con la sesión abierta, SoloVisitantes lleva al personal a administrar los puntos y al resto a su cuenta.
-      await abrirSesion(await verificarCorreo(correo.trim(), codigo), false)
+      await abrirSesion(await verificarCorreo(correo.trim(), codigo, contrasena), false)
+      olvidarContrasenaPendiente()
     } catch (err) {
       if (err instanceof ErrorApi && err.codigo === 'CORREO_YA_VERIFICADO') {
         setError('Ese correo ya está verificado. Puedes iniciar sesión.')
@@ -110,6 +116,11 @@ export function Verificar() {
             onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))}
           />
         </Campo>
+
+        {!recordada && (
+          <CampoClave id="clave" etiqueta="Contraseña de tu cuenta" valor={clave} onCambio={setClave}
+            autoComplete="current-password" />
+        )}
 
         {error && <div className="alert" role="alert">{error}</div>}
         {enviando && lento && <AvisoLento />}

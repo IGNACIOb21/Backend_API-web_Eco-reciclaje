@@ -57,6 +57,8 @@ export const verificarSchema = z.object({
     .string({ error: 'Escribe el código' })
     .trim()
     .regex(/^\d{6}$/, 'El código tiene 6 dígitos'),
+  // La contraseña con la que se registró la cuenta (ver verificarCorreo).
+  contrasena: z.string({ error: 'Escribe tu contraseña' }).min(1, 'Escribe tu contraseña').max(128),
   identificador_dispositivo: dispositivo,
 });
 

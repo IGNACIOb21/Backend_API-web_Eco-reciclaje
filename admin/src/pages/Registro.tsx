@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AuthLayout, AvisoLento, Campo, CampoClave, detallesDe, useLento } from '../components/AuthUI'
 import { ErrorApi } from '../services/api'
-import { registrar } from '../services/auth'
+import { recordarContrasenaPendiente, registrar } from '../services/auth'
 
 type Campos = { nombre_usuario?: string; correo_electronico?: string; contrasena?: string }
 
@@ -40,6 +40,7 @@ export function Registro() {
     setEnviando(true)
     try {
       const r = await registrar(nombre.trim(), correo.trim(), clave)
+      recordarContrasenaPendiente(r.correo_electronico, clave)
       navigate('/verificar-correo', {
         state: { correo: r.correo_electronico, enviado: r.codigo_enviado, minutos: r.codigo_valido_minutos, espera: r.reenvio_en_segundos },
       })
@@ -47,6 +48,7 @@ export function Registro() {
       if (!(err instanceof ErrorApi)) {
         setError('Ocurrió un error inesperado. Inténtalo otra vez.')
       } else if (err.codigo === 'CORREO_SIN_VERIFICAR') {
+        recordarContrasenaPendiente(correo, clave)
         navigate('/verificar-correo', { state: { correo: correo.trim(), aviso: 'Ese correo ya tiene una cuenta pendiente. Escribe el código que te enviamos o pide uno nuevo.' } })
       } else if (err.codigo === 'CORREO_EN_USO') {
         setCampos({ correo_electronico: 'Ese correo ya está registrado. Inicia sesión.' })

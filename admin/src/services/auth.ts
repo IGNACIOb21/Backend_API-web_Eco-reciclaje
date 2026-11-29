@@ -98,14 +98,30 @@ export function registrar(nombre_usuario: string, correo_electronico: string, co
   })
 }
 
-/** Comprueba el código. Si es correcto, la API entrega la sesión (ya con el correo verificado). */
-export async function verificarCorreo(correo_electronico: string, codigo: string) {
+/** Comprueba el código y la contraseña de la cuenta. Si son correctos, la API entrega la sesión. */
+export async function verificarCorreo(correo_electronico: string, codigo: string, contrasena: string) {
   const r = await pedir<Suelto>('/auth/verificar-correo', {
     method: 'POST',
-    cuerpo: { correo_electronico, codigo },
+    cuerpo: { correo_electronico, codigo, contrasena },
     sinRenovar: true,
   })
   return normalizarTokens(r)
+}
+
+// La contraseña recién escrita (al crear la cuenta o al intentar entrar sin verificar) se recuerda SOLO en
+// memoria, para no pedirla de nuevo en "Verificar correo". Nunca va a localStorage ni al historial.
+let contrasenaPendiente: { correo: string; contrasena: string } | null = null
+
+export function recordarContrasenaPendiente(correo: string, contrasena: string) {
+  contrasenaPendiente = { correo: correo.trim().toLowerCase(), contrasena }
+}
+
+export function contrasenaRecordada(correo: string) {
+  return contrasenaPendiente?.correo === correo.trim().toLowerCase() ? contrasenaPendiente.contrasena : null
+}
+
+export function olvidarContrasenaPendiente() {
+  contrasenaPendiente = null
 }
 
 export function reenviarCodigo(correo_electronico: string) {
