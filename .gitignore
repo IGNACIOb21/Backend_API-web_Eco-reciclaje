@@ -4,4 +4,3 @@ dist-public/
 .env
 .env.*
 !.env.example
-!.env.pruebas.example

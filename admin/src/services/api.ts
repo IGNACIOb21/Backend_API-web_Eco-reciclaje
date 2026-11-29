@@ -63,7 +63,7 @@ export function renovarSesion(): Promise<boolean> {
         const r = await fetch(`${API_BASE}/auth/refresh`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ token_refresco: guardado.token }),
+          body: JSON.stringify({ refresh_token: guardado.token }),
         })
         if (!r.ok) return false
         const { normalizarTokens } = await import('./auth')

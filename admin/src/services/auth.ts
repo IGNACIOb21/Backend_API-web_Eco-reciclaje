@@ -36,7 +36,8 @@ type Suelto = Record<string, unknown>
 const primero = (o: Suelto, ...claves: string[]) => claves.map((k) => o?.[k]).find((v) => v !== undefined && v !== null)
 
 export function normalizarTokens(r: Suelto): RespuestaTokens {
-  const fuente = (primero(r, 'datos', 'data') as Suelto) ?? r
+  // La API devuelve { usuario, sesion: { access_token, refresh_token } } al iniciar sesión y la sesión sola al refrescar.
+  const fuente = (primero(r, 'sesion', 'datos', 'data') as Suelto) ?? r
   const token_acceso = primero(fuente, 'token_acceso', 'tokenAcceso', 'accessToken', 'access_token', 'token') as string
   const token_refresco = primero(fuente, 'token_refresco', 'tokenRefresco', 'refreshToken', 'refresh_token') as string
   if (!token_acceso) throw new Error('La API no devolvió un token de acceso.')
@@ -65,7 +66,7 @@ export async function obtenerUsuarioActual() {
 }
 
 export function cerrarSesionApi(tokenRefresco: string | undefined) {
-  return pedir<void>('/auth/logout', { method: 'POST', cuerpo: { token_refresco: tokenRefresco }, sinRenovar: true })
+  return pedir<void>('/auth/logout', { method: 'POST', cuerpo: { refresh_token: tokenRefresco }, sinRenovar: true })
 }
 
 export function aSesion(u: UsuarioActual, alcance: Alcance): Sesion {

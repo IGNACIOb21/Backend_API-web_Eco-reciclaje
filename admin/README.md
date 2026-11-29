@@ -40,16 +40,17 @@ npm run dev          # http://localhost:5173
 
 ## Contrato que asume el panel (F0-05)
 
-Rutas bajo `/api/v1`; las del panel, bajo `/api/v1/admin/...`.
+Rutas bajo `/api/v1`; las del panel, bajo `/api/v1/admin/...`. Esta tabla refleja la API real de este repositorio (ver el `README.md` de la raíz).
 
 | Endpoint | Envía | Responde |
 |---|---|---|
-| `POST /auth/login` | `{ correo_electronico, contrasena }` | `{ token_acceso, token_refresco }` |
-| `POST /auth/refresh` | `{ token_refresco }` | `{ token_acceso, token_refresco }` (rotativo) |
-| `POST /auth/logout` | `{ token_refresco }` | `204` |
-| `GET /auth/me` | Bearer | `{ usuario_id, nombre_usuario, correo_electronico, roles[], entidad_administradora_id }` |
+| `POST /auth/login` | `{ correo_electronico, contrasena }` | `{ usuario, sesion: { access_token, refresh_token, expires_in } }` |
+| `POST /auth/refresh` | `{ refresh_token }` | `{ access_token, refresh_token, expires_in }` (rotativo) |
+| `POST /auth/logout` | `{ refresh_token }` | `204` |
+| `GET /auth/me` | Bearer | `{ usuario: { usuario_id, nombre_usuario, correo_electronico, roles[] } }` |
 | `GET /admin/puntos` | `?pagina&por_pagina&orden&buscar&estado_operativo&comuna&categoria_residuo_id` | `{ datos[], paginacion: { pagina, por_pagina, total } }` |
 | `GET /admin/categorias` | Bearer | `{ datos[] }` |
+| `GET /admin/entidades` | `?pagina&por_pagina` | `{ datos[], paginacion }` |
 
 - Errores: `{ error: { codigo, mensaje, detalles } }`, con los códigos 401, 403, 404, 409, 422 y 429.
 - Fechas en ISO 8601 UTC. El panel las muestra en hora de Chile.

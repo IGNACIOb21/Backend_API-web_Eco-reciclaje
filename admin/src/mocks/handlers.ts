@@ -64,7 +64,7 @@ export const handlers = [
   }),
 
   http.post(`${API_BASE}/auth/refresh`, async ({ request }) => {
-    const { token_refresco } = (await request.json().catch(() => ({}))) as { token_refresco?: string }
+    const { refresh_token: token_refresco } = (await request.json().catch(() => ({}))) as { refresh_token?: string }
     const usuarioId = token_refresco ? refrescosValidos.get(token_refresco) : undefined
     if (!usuarioId) return errorApi(401, 'REFRESCO_INVALIDO', 'La sesión ya no es válida.')
     refrescosValidos.delete(token_refresco!) // rotativo: el anterior deja de servir
@@ -72,7 +72,7 @@ export const handlers = [
   }),
 
   http.post(`${API_BASE}/auth/logout`, async ({ request }) => {
-    const { token_refresco } = (await request.json().catch(() => ({}))) as { token_refresco?: string }
+    const { refresh_token: token_refresco } = (await request.json().catch(() => ({}))) as { refresh_token?: string }
     if (token_refresco) refrescosValidos.delete(token_refresco)
     return new HttpResponse(null, { status: 204 })
   }),
