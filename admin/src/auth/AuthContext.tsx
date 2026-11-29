@@ -1,46 +1,54 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { ErrorApi, guardarTokens, leerTokenRefresco, registrarAlExpirarSesion, renovarSesion } from '../services/api'
+import type { RespuestaTokens, UsuarioActual } from '../api/tipos'
+import { guardarTokens, leerTokenRefresco, registrarAlExpirarSesion, renovarSesion } from '../services/api'
 import { aSesion, alcanceDe, cerrarSesionApi, iniciarSesion, obtenerUsuarioActual, type Sesion } from '../services/auth'
 
 interface ValorAuth {
+  /** Cualquier persona con sesión iniciada (ciudadano o personal). */
+  usuario: UsuarioActual | null
+  /** Solo el personal del panel: null si la persona no tiene un rol de personal. */
   sesion: Sesion | null
   cargando: boolean
   aviso: string | null
   entrar: (correo: string, contrasena: string, recordar: boolean) => Promise<void>
+  /** Abre la sesión con tokens ya emitidos por la API (por ejemplo, al verificar el correo). */
+  abrirSesion: (tokens: RespuestaTokens, recordar: boolean) => Promise<void>
   salir: (aviso?: string) => void
 }
 
 const AuthContext = createContext<ValorAuth | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const [usuario, setUsuario] = useState<UsuarioActual | null>(null)
   const [sesion, setSesion] = useState<Sesion | null>(null)
   const [cargando, setCargando] = useState(true)
   const [aviso, setAviso] = useState<string | null>(null)
 
+  const olvidar = useCallback(() => {
+    guardarTokens(null)
+    setUsuario(null)
+    setSesion(null)
+  }, [])
+
   const salir = useCallback((motivo?: string) => {
     const refresco = leerTokenRefresco()?.token
     if (refresco) void cerrarSesionApi(refresco).catch(() => undefined)
-    guardarTokens(null)
-    setSesion(null)
+    olvidar()
     setAviso(motivo ?? null)
-  }, [])
+  }, [olvidar])
 
-  // Pregunta a la API quién es y valida que sea personal del panel.
+  // Pregunta a la API quién es. El personal entra al panel; el resto, a su cuenta.
   const cargarSesion = useCallback(async () => {
-    const usuario = await obtenerUsuarioActual()
-    const alcance = alcanceDe(usuario.roles)
-    if (!alcance) {
-      throw new ErrorApi(403, 'SIN_ACCESO_PANEL',
-        'Tu cuenta no tiene permisos para el panel. Es solo para el personal de Rebin.')
-    }
-    setSesion(aSesion(usuario, alcance))
+    const u = await obtenerUsuarioActual()
+    const alcance = alcanceDe(u.roles)
+    setUsuario(u)
+    setSesion(alcance ? aSesion(u, alcance) : null)
   }, [])
 
-  // Al abrir el panel: si hay token de refresco guardado, intenta recuperar la sesión.
+  // Al abrir la página: si hay token de refresco guardado, intenta recuperar la sesión.
   useEffect(() => {
     registrarAlExpirarSesion(() => {
-      guardarTokens(null)
-      setSesion(null)
+      olvidar()
       setAviso('Tu sesión expiró. Vuelve a iniciar sesión.')
     })
     ;(async () => {
@@ -52,11 +60,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setCargando(false)
       }
     })()
-  }, [cargarSesion])
+  }, [cargarSesion, olvidar])
 
-  const entrar = useCallback(async (correo: string, contrasena: string, recordar: boolean) => {
+  const abrirSesion = useCallback(async (tokens: RespuestaTokens, recordar: boolean) => {
     setAviso(null)
-    const tokens = await iniciarSesion({ correo_electronico: correo, contrasena })
     guardarTokens(tokens, recordar)
     try {
       await cargarSesion()
@@ -66,8 +73,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [cargarSesion, salir])
 
+  const entrar = useCallback(async (correo: string, contrasena: string, recordar: boolean) => {
+    await abrirSesion(await iniciarSesion({ correo_electronico: correo, contrasena }), recordar)
+  }, [abrirSesion])
+
   return (
-    <AuthContext.Provider value={{ sesion, cargando, aviso, entrar, salir }}>
+    <AuthContext.Provider value={{ usuario, sesion, cargando, aviso, entrar, abrirSesion, salir }}>
       {children}
     </AuthContext.Provider>
   )

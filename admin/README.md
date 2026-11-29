@@ -72,6 +72,19 @@ src/
   mocks/                 servidor simulado MSW y datos falsos
 ```
 
+## Acceso (login de Joaquín, F4-02)
+
+Las pantallas de acceso vienen de `FrontEndRebinLogin` (Joaquín) y usan el cliente y la sesión de este panel:
+
+| Ruta | Pantalla |
+|---|---|
+| `/login` | Iniciar sesión (con "mantener la sesión") |
+| `/crear-cuenta` | Crear cuenta: la API envía un código al correo |
+| `/verificar-correo` | Escribir el código de 6 dígitos o pedir uno nuevo |
+| `/cuenta` | Cuenta de quien no es personal (ciudadanos) |
+
+Al iniciar sesión, el personal entra al panel y el resto va a `/cuenta`. Los estilos están en `src/auth/auth.css` y solo se aplican dentro de `.auth`, así que no afectan al panel.
+
 ## Relación con otras tarjetas
 
 - **F4-02 (Login, sesión y rutas por rol, de Joaquín):** aquí hay un login **provisorio sin diseño** (`src/pages/Login.tsx`), solo para poder probar el panel. Su pantalla de login lo reemplaza y llama a `useAuth().entrar(correo, contrasena, recordar)`. Quedan pendientes para F4-02: recuperar contraseña, la pantalla de 403, la política final de almacenamiento del token y la matriz oficial de F0-03.

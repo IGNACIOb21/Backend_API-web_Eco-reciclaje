@@ -1,5 +1,5 @@
-// Autenticación del panel: mismos endpoints que la app (F2-03 / F2-04),
-// pero solo dejan entrar los roles de personal (matriz de F0-03).
+// Autenticación: los mismos endpoints que la app (registro, verificación, login).
+// Todos pueden tener cuenta; solo los roles de personal (matriz de F0-03) entran al panel.
 import type { PeticionLogin, RespuestaTokens, UsuarioActual } from '../api/tipos'
 import { pedir } from './api'
 
@@ -78,4 +78,36 @@ export function aSesion(u: UsuarioActual, alcance: Alcance): Sesion {
     alcance,
     entidadId: u.entidad_administradora_id,
   }
+}
+
+// ---------- Crear cuenta y verificar el correo ----------
+
+export interface RespuestaRegistro {
+  correo_electronico: string
+  codigo_enviado: boolean
+  codigo_valido_minutos: number
+  reenvio_en_segundos: number
+}
+
+/** Crea la cuenta sin verificar; la API envía un código de 6 dígitos al correo. */
+export function registrar(nombre_usuario: string, correo_electronico: string, contrasena: string) {
+  return pedir<RespuestaRegistro>('/auth/registro', {
+    method: 'POST',
+    cuerpo: { nombre_usuario, correo_electronico, contrasena },
+    sinRenovar: true,
+  })
+}
+
+/** Comprueba el código. Si es correcto, la API entrega la sesión (ya con el correo verificado). */
+export async function verificarCorreo(correo_electronico: string, codigo: string) {
+  const r = await pedir<Suelto>('/auth/verificar-correo', {
+    method: 'POST',
+    cuerpo: { correo_electronico, codigo },
+    sinRenovar: true,
+  })
+  return normalizarTokens(r)
+}
+
+export function reenviarCodigo(correo_electronico: string) {
+  return pedir<void>('/auth/reenviar-codigo', { method: 'POST', cuerpo: { correo_electronico }, sinRenovar: true })
 }
