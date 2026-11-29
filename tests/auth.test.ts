@@ -198,11 +198,33 @@ describe('verificación de correo', () => {
     expect(bandejaDePrueba).toHaveLength(0);
   });
 
-  it('registrar de nuevo un correo sin verificar da 409 CORREO_SIN_VERIFICAR', async () => {
+  it('registrar de nuevo un correo sin verificar reemplaza la cuenta pendiente (evita la pre-apropiación)', async () => {
+    // Alguien "reserva" el correo de Ana con su propia contraseña...
+    await api().post('/api/v1/auth/registro').send({ ...usuario, nombre_usuario: 'intruso', contrasena: 'clave-del-intruso-1' });
+    const codigoViejo = ultimoCodigo();
+    await pool.query("UPDATE codigo_verificacion SET creado_en = now() - interval '2 minutes'");
+
+    // ...pero Ana se registra después con la suya: la cuenta pendiente pasa a ser de Ana.
+    const r = await api().post('/api/v1/auth/registro').send(usuario);
+    expect(r.status).toBe(201);
+    expect((await pool.query('SELECT count(*)::int AS n FROM usuario')).rows[0].n).toBe(1);
+
+    expect((await verificar(codigoViejo)).status).toBe(422); // el código anterior ya no sirve
+    const ok = await verificar(ultimoCodigo());
+    expect(ok.status).toBe(200);
+    expect(ok.body.usuario.nombre_usuario).toBe('ana_recicla');
+
+    const intruso = await api().post('/api/v1/auth/login').send({ correo_electronico: 'ana@correo.cl', contrasena: 'clave-del-intruso-1' });
+    expect(intruso.status).toBe(401);
+    const ana = await api().post('/api/v1/auth/login').send({ correo_electronico: 'ana@correo.cl', contrasena: usuario.contrasena });
+    expect(ana.status).toBe(200);
+  });
+
+  it('volver a registrar un correo pendiente respeta la espera para reenviar', async () => {
     await registrarSinVerificar();
-    const r = await api().post('/api/v1/auth/registro').send({ ...usuario, nombre_usuario: 'otra' });
-    expect(r.status).toBe(409);
-    expect(r.body.error.codigo).toBe('CORREO_SIN_VERIFICAR');
+    const r = await api().post('/api/v1/auth/registro').send(usuario);
+    expect(r.status).toBe(429);
+    expect(r.body.error.codigo).toBe('ESPERA_REENVIO');
   });
 });
 

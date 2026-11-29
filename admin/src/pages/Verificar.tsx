@@ -45,7 +45,7 @@ export function Verificar() {
 
     setEnviando(true)
     try {
-      // Con la sesión abierta, SoloVisitantes lleva a la persona a su inicio.
+      // Con la sesión abierta, SoloVisitantes lleva al personal a administrar los puntos y al resto a su cuenta.
       await abrirSesion(await verificarCorreo(correo.trim(), codigo), false)
     } catch (err) {
       if (err instanceof ErrorApi && err.codigo === 'CORREO_YA_VERIFICADO') {

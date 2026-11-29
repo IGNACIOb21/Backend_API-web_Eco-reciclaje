@@ -100,19 +100,49 @@ export interface RegistroRespuesta {
 
 /** Crea la cuenta SIN verificar y envía el código. La sesión se entrega recién al verificar el correo. */
 export async function registrar(input: RegistroInput): Promise<RegistroRespuesta> {
-  const porCorreo = await pool.query<{ verificado: boolean }>(
-    'SELECT correo_verificado_en IS NOT NULL AS verificado FROM usuario WHERE lower(correo_electronico) = $1',
+  const porCorreo = await pool.query<{ usuario_id: number; verificado: boolean; segundos: number | null }>(
+    `SELECT u.usuario_id, u.correo_verificado_en IS NOT NULL AS verificado,
+            (SELECT extract(epoch FROM now() - max(k.creado_en))::float8
+               FROM codigo_verificacion k WHERE k.usuario_id = u.usuario_id) AS segundos
+       FROM usuario u WHERE lower(u.correo_electronico) = $1`,
     [input.correo_electronico],
   );
-  if (porCorreo.rows[0]) {
-    throw porCorreo.rows[0].verificado
-      ? conflicto('CORREO_EN_USO', 'Ese correo ya está registrado')
-      : conflicto('CORREO_SIN_VERIFICAR', 'Ese correo ya tiene una cuenta pendiente de verificación');
-  }
-  const porNombre = await pool.query('SELECT 1 FROM usuario WHERE lower(nombre_usuario) = lower($1)', [
-    input.nombre_usuario,
-  ]);
+  const pendiente = porCorreo.rows[0];
+  if (pendiente?.verificado) throw conflicto('CORREO_EN_USO', 'Ese correo ya está registrado');
+
+  const porNombre = await pool.query(
+    'SELECT 1 FROM usuario WHERE lower(nombre_usuario) = lower($1) AND usuario_id <> $2',
+    [input.nombre_usuario, pendiente?.usuario_id ?? -1],
+  );
   if (porNombre.rowCount) throw conflicto('NOMBRE_USUARIO_EN_USO', 'Ese nombre de usuario ya está en uso');
+
+  // Correo con una cuenta SIN verificar: quien se registra ahora la reemplaza (nombre y contraseña) y los
+  // códigos anteriores dejan de servir. Así, quien confirma el correo es quien queda con la contraseña:
+  // nadie puede "reservar" un correo ajeno con su propia contraseña (pre-apropiación de cuentas).
+  if (pendiente) {
+    if (pendiente.segundos !== null && pendiente.segundos < ESPERA_REENVIO_S) {
+      const falta = Math.ceil(ESPERA_REENVIO_S - pendiente.segundos);
+      throw new ErrorApi(429, 'ESPERA_REENVIO', `Espera ${falta} segundos antes de pedir otro código`);
+    }
+    const hashNuevo = await argon2.hash(input.contrasena, OPCIONES_ARGON);
+    const codigo = await transaccion(async (c) => {
+      const act = await c.query(
+        `UPDATE usuario SET nombre_usuario = $2, contrasena_hash = $3
+          WHERE usuario_id = $1 AND correo_verificado_en IS NULL`,
+        [pendiente.usuario_id, input.nombre_usuario, hashNuevo],
+      );
+      if (!act.rowCount) throw conflicto('CORREO_EN_USO', 'Ese correo ya está registrado'); // se verificó justo ahora
+      await c.query('UPDATE refresh_token SET revocado = true WHERE usuario_id = $1', [pendiente.usuario_id]);
+      return crearCodigo(c, pendiente.usuario_id); // anula los códigos anteriores
+    });
+    const enviado = await enviarCodigo(input.correo_electronico, input.nombre_usuario, codigo);
+    return {
+      correo_electronico: input.correo_electronico,
+      codigo_enviado: enviado,
+      codigo_valido_minutos: CODIGO_MINUTOS,
+      reenvio_en_segundos: ESPERA_REENVIO_S,
+    };
+  }
 
   const hash = await argon2.hash(input.contrasena, OPCIONES_ARGON);
 
@@ -201,6 +231,16 @@ export async function verificarCorreo(
       cod.codigo_verificacion_id,
     ]);
     await c.query('UPDATE usuario SET correo_verificado_en = now() WHERE usuario_id = $1', [usr.usuario_id]);
+    // Los correos de ADMIN_CORREOS quedan como administradores al confirmar (antes de firmar la sesión,
+    // para que el token ya lleve el rol). Solo después de verificar: así nadie lo obtiene con un correo ajeno.
+    if (usr.correo_electronico && config.ADMIN_CORREOS.includes(usr.correo_electronico.toLowerCase())) {
+      await c.query(
+        `INSERT INTO usuario_rol (usuario_id, rol_id)
+         SELECT $1, rol_id FROM rol WHERE nombre = 'administrador'
+         ON CONFLICT DO NOTHING`,
+        [usr.usuario_id],
+      );
+    }
     const sesion = await emitirSesion(c, usr.usuario_id, { dispositivo: input.identificador_dispositivo });
     return {
       usuario: {

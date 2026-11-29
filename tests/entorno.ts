@@ -10,3 +10,4 @@ delete process.env.SMTP_HOST;
 // Las pruebas nunca llaman al Supabase real (login-supabase.test.ts usa uno falso).
 delete process.env.SUPABASE_URL;
 delete process.env.SUPABASE_PUBLISHABLE_KEY;
+delete process.env.ADMIN_CORREOS; // admin-correos.test.ts define la suya

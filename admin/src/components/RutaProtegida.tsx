@@ -16,12 +16,20 @@ export function RutaProtegida({ children, alcances }: { children: ReactNode; alc
   return <>{children}</>
 }
 
-/** Pantallas para quien NO ha iniciado sesión (login, registro, verificación). Con sesión, va a su inicio. */
+/** Adónde va cada persona al iniciar sesión o confirmar su correo. */
+export const INICIO_PERSONAL = '/puntos' // administrar los puntos de reciclaje
+export const INICIO_CIUDADANO = '/cuenta'
+
+/** Pantallas para quien NO ha iniciado sesión (login, registro, verificación). Con sesión, va a su inicio:
+ *  el personal, a administrar los puntos (o a la página que intentaba abrir); el resto, a su cuenta. */
 export function SoloVisitantes({ children }: { children: ReactNode }) {
-  const { usuario, cargando } = useAuth()
+  const { usuario, sesion, cargando } = useAuth()
   const ubicacion = useLocation()
   if (cargando) return <div className="cargando">Cargando…</div>
-  if (usuario) return <Navigate to={(ubicacion.state as { desde?: string } | null)?.desde ?? '/'} replace />
+  if (usuario) {
+    const desde = (ubicacion.state as { desde?: string } | null)?.desde
+    return <Navigate to={sesion ? desde ?? INICIO_PERSONAL : INICIO_CIUDADANO} replace />
+  }
   return <>{children}</>
 }
 

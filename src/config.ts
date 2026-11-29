@@ -27,6 +27,11 @@ const esquema = z.object({
     .transform((v) => v?.trim().replace(/\/$/, '') || undefined)
     .refine((v) => !v || /^https:\/\//.test(v) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(v), 'SUPABASE_URL debe usar https'),
   SUPABASE_PUBLISHABLE_KEY: z.string().optional().transform((v) => v?.trim() || undefined),
+  // Correos (separados por coma) que reciben el rol "administrador" al confirmar su correo.
+  ADMIN_CORREOS: z
+    .string()
+    .default('')
+    .transform((v) => v.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean)),
 });
 
 const resultado = esquema.safeParse(process.env);

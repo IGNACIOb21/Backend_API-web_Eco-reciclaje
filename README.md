@@ -34,6 +34,8 @@ npm run admin:dev                # http://localhost:5173
 
 Entra al panel con la cuenta de `db:seed-admin`. Solo entran cuentas con rol `administrador` (o `super_admin`).
 
+Otra forma de tener cuenta de administrador: pon tu correo en `ADMIN_CORREOS` (en `.env`), crea la cuenta en `/crear-cuenta` y confirma el código. Al confirmarlo quedas como administrador y el panel te lleva directo a **Puntos de reciclaje**. Solo los correos de esa lista reciben el rol, y si alguien registra antes tu correo con otra contraseña, al confirmarlo tú la cuenta queda con la tuya.
+
 ### Base de datos local con Docker (opcional)
 
 ```powershell
