@@ -1,7 +1,6 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
-import { config } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
+import { crearLimite as limitePorIp, limitePorCorreo } from '../middleware/seguridad.js';
 import { validarBody } from '../middleware/validar.js';
 import * as auth from '../services/auth.service.js';
 import {
@@ -15,23 +14,25 @@ import {
 export const authRouter = Router();
 
 // Límite estricto (F2-08): 20 intentos por IP cada 15 minutos. Cada grupo de rutas tiene su propio contador.
-const crearLimite = () =>
-  rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 20,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    skip: () => config.NODE_ENV === 'test',
-    handler: (_req, res) => {
-      res.status(429).json({
-        error: { codigo: 'DEMASIADOS_INTENTOS', mensaje: 'Demasiados intentos. Espera unos minutos', detalles: null },
-      });
-    },
-  });
-const limiteAuth = crearLimite();
-const limiteCodigos = crearLimite();
+const QUINCE_MIN = 15 * 60 * 1000;
+const limiteAuth = limitePorIp(QUINCE_MIN, 20);
+const limiteCodigos = limitePorIp(QUINCE_MIN, 20);
+// Renovar y cerrar sesión: más holgado (cada pestaña renueva cada 15 min), pero no ilimitado.
+const limiteSesion = limitePorIp(QUINCE_MIN, 60);
 
-authRouter.post('/registro', limiteAuth, validarBody(registroSchema), async (req, res, next) => {
+// Límites por CUENTA (correo), sin importar desde cuántas IPs llegue el ataque:
+// - 10 contraseñas o códigos equivocados por correo cada 15 min (fuerza bruta distribuida).
+//   Los intentos correctos no cuentan: quien entra bien nunca queda bloqueado.
+const MENSAJE_CUENTA = 'Demasiados intentos fallidos para esta cuenta. Espera 15 minutos e inténtalo de nuevo';
+const limiteLoginCuenta = limitePorCorreo(QUINCE_MIN, 10, { soloFallos: true, mensaje: MENSAJE_CUENTA });
+const limiteVerificarCuenta = limitePorCorreo(QUINCE_MIN, 10, { soloFallos: true, mensaje: MENSAJE_CUENTA });
+// - 5 correos con código por dirección cada hora, sumando registro y reenvío (el mismo contador para los dos):
+//   nadie puede usar Rebin para llenar de correos la bandeja de otra persona.
+const limiteEnviosCorreo = limitePorCorreo(60 * 60 * 1000, 5, {
+  mensaje: 'Ya se enviaron varios códigos a este correo. Espera una hora antes de pedir otro',
+});
+
+authRouter.post('/registro', limiteAuth, validarBody(registroSchema), limiteEnviosCorreo, async (req, res, next) => {
   try {
     res.status(201).json(await auth.registrar(req.body));
   } catch (e) {
@@ -39,7 +40,7 @@ authRouter.post('/registro', limiteAuth, validarBody(registroSchema), async (req
   }
 });
 
-authRouter.post('/verificar-correo', limiteCodigos, validarBody(verificarSchema), async (req, res, next) => {
+authRouter.post('/verificar-correo', limiteCodigos, limiteVerificarCuenta, validarBody(verificarSchema), async (req, res, next) => {
   try {
     res.json(await auth.verificarCorreo(req.body));
   } catch (e) {
@@ -47,7 +48,7 @@ authRouter.post('/verificar-correo', limiteCodigos, validarBody(verificarSchema)
   }
 });
 
-authRouter.post('/reenviar-codigo', limiteCodigos, validarBody(reenviarSchema), async (req, res, next) => {
+authRouter.post('/reenviar-codigo', limiteCodigos, validarBody(reenviarSchema), limiteEnviosCorreo, async (req, res, next) => {
   try {
     await auth.reenviarCodigo(req.body.correo_electronico);
     res.status(204).end();
@@ -56,7 +57,7 @@ authRouter.post('/reenviar-codigo', limiteCodigos, validarBody(reenviarSchema), 
   }
 });
 
-authRouter.post('/login', limiteAuth, validarBody(loginSchema), async (req, res, next) => {
+authRouter.post('/login', limiteAuth, limiteLoginCuenta, validarBody(loginSchema), async (req, res, next) => {
   try {
     res.json(await auth.iniciarSesion(req.body));
   } catch (e) {
@@ -65,7 +66,7 @@ authRouter.post('/login', limiteAuth, validarBody(loginSchema), async (req, res,
 });
 
 // /refrescar es el nombre que usaba la versión anterior.
-authRouter.post(['/refresh', '/refrescar'], validarBody(refreshSchema), async (req, res, next) => {
+authRouter.post(['/refresh', '/refrescar'], limiteSesion, validarBody(refreshSchema), async (req, res, next) => {
   try {
     res.json(await auth.refrescar(req.body.refresh_token));
   } catch (e) {
@@ -73,7 +74,7 @@ authRouter.post(['/refresh', '/refrescar'], validarBody(refreshSchema), async (r
   }
 });
 
-authRouter.post('/logout', validarBody(refreshSchema), async (req, res, next) => {
+authRouter.post('/logout', limiteSesion, validarBody(refreshSchema), async (req, res, next) => {
   try {
     await auth.cerrarSesion(req.body.refresh_token);
     res.status(204).end();
