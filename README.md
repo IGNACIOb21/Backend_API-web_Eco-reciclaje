@@ -60,12 +60,35 @@ Con `DATABASE_URL=postgres://postgres:postgres@localhost:5432/rebin` y `DB_SSL=f
 | `0002_datos_base.sql` | Solo en una base nueva | Roles, materiales y puntos de ejemplo |
 | `0003_login.sql` | Siempre | Columnas de login en `usuario`, tablas `codigo_verificacion` y `refresh_token`, roles `ciudadano` y `administrador`. Copia el correo de las cuentas antiguas desde `auth.users` |
 | `0004_panel.sql` | Siempre | Columna `actualizado_en` en `punto_reciclaje` |
+| `0005_catalogos.sql` | Siempre | Completa `icono`, `correo_contacto` y `activo` para catálogos; equivalente de desarrollo a `backend/eco_reciclaje/16_estado_catalogos.sql` |
 
 Si la tabla `usuario` ya existe (el Supabase del equipo), `0001` y `0002` se saltan. Las otras solo **agregan** lo que falta: no borran ni cambian datos existentes.
 
 > ⚠️ **Antes de ejecutar `db:migrate` sobre el Supabase compartido**, acuérdalo con el equipo y haz un respaldo. La migración permite cuentas sin `auth_id` y crea un índice único por correo (si hay correos repetidos, falla sin aplicar ese cambio).
 >
 > **Cuentas antiguas de Supabase Auth (login de la versión anterior):** con `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY` en el `.env`, entran con su contraseña de siempre. La API la comprueba en Supabase la primera vez, la guarda como propia (argon2id) y desde entonces ya no consulta a Supabase. Sin esas variables, `npm run db:seed-admin` con su correo le asigna una contraseña nueva y mantiene sus roles.
+
+### Catálogos del panel (F3-02, en desarrollo)
+
+Las rutas administrativas requieren un token con rol `administrador` o `super_admin`.
+Este control es provisional hasta integrar los permisos de F2-05.
+
+| Método | Ruta | Cuerpo |
+|---|---|---|
+| POST | `/api/v1/admin/categorias` | `nombre_categoria`, `codigo`, `codigo_color` (`#RRGGBB`); opcionales `icono`, `descripcion_categoria`, `destino_reciclaje` |
+| PATCH | `/api/v1/admin/categorias/:id` | Uno o más de esos campos |
+| POST | `/api/v1/admin/entidades` | `nombre_entidad`, `tipo_entidad`; opcional `correo_contacto` |
+| PATCH | `/api/v1/admin/entidades/:id` | Uno o más de esos campos |
+| POST | `/api/v1/admin/categorias/:id/desactivar` o `/reactivar` | Sin cuerpo; conserva el registro |
+| POST | `/api/v1/admin/entidades/:id/desactivar` o `/reactivar` | Sin cuerpo; conserva el registro |
+
+Las rutas y consultas SQL tienen pruebas aisladas; todavía necesitan pruebas
+de integración contra PostgreSQL y conexión con las pantallas del panel.
+La baja lógica conserva los datos históricos; los listados públicos omiten los
+catálogos inactivos y el alta de puntos no acepta catálogos desactivados.
+Los listados administrativos sí los muestran. Falta integrar la política en
+los consumidores de la app móvil y los permisos definitivos de F2-05.
+No aplicar la migración nueva a la base compartida sin revisión y respaldo.
 
 ## Endpoints (`/api/v1`)
 

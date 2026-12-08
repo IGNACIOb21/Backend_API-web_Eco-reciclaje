@@ -1,10 +1,13 @@
 import { Router } from 'express';
 import { requireAuth, requireRol } from '../middleware/auth.js';
-import { validarQuery } from '../middleware/validar.js';
+import { validarBody, validarId, validarQuery } from '../middleware/validar.js';
 import { ROLES_ADMIN } from '../lib/roles.js';
+import { noEncontrado } from '../lib/errors.js';
+import * as catalogos from '../services/catalogos.service.js';
+import { editarCategoriaSchema, editarEntidadSchema, nuevaCategoriaSchema, nuevaEntidadSchema } from '../validators/catalogos.js';
 import * as puntos from '../services/puntos.service.js';
 import { perfil } from '../services/auth.service.js';
-import { filtrosPuntosSchema, paginaPanelSchema, type FiltrosPuntos } from '../validators/puntos.js';
+import { filtrosPuntosSchema, idSchema, paginaPanelSchema, type FiltrosPuntos } from '../validators/puntos.js';
 import { manejar } from './puntos.js';
 
 /** Rutas del panel de administración (carpeta admin/). Todas exigen sesión de administrador. */
@@ -17,6 +20,39 @@ adminRouter.get(
     res.json({ administrador: true, usuario: await perfil(req.auth!.usuarioId) });
   }),
 );
+
+adminRouter.post('/categorias', validarBody(nuevaCategoriaSchema), manejar(async (req, res) => {
+  res.status(201).json({ datos: await catalogos.crearCategoria(req.body) });
+}));
+
+adminRouter.patch('/categorias/:id', validarId(idSchema), validarBody(editarCategoriaSchema), manejar(async (req, res) => {
+  const datos = await catalogos.editarCategoria(res.locals.id as number, req.body);
+  if (!datos) throw noEncontrado('Categoría no encontrada');
+  res.json({ datos });
+}));
+
+adminRouter.post('/entidades', validarBody(nuevaEntidadSchema), manejar(async (req, res) => {
+  res.status(201).json({ datos: await catalogos.crearEntidad(req.body) });
+}));
+
+adminRouter.patch('/entidades/:id', validarId(idSchema), validarBody(editarEntidadSchema), manejar(async (req, res) => {
+  const datos = await catalogos.editarEntidad(res.locals.id as number, req.body);
+  if (!datos) throw noEncontrado('Entidad no encontrada');
+  res.json({ datos });
+}));
+
+for (const [accion, activo] of [['desactivar', false], ['reactivar', true]] as const) {
+  adminRouter.post(`/categorias/:id/${accion}`, validarId(idSchema), manejar(async (_req, res) => {
+    const datos = await catalogos.estadoCategoria(res.locals.id as number, activo);
+    if (!datos) throw noEncontrado('Categoría no encontrada');
+    res.json({ datos });
+  }));
+  adminRouter.post(`/entidades/:id/${accion}`, validarId(idSchema), manejar(async (_req, res) => {
+    const datos = await catalogos.estadoEntidad(res.locals.id as number, activo);
+    if (!datos) throw noEncontrado('Entidad no encontrada');
+    res.json({ datos });
+  }));
+}
 
 adminRouter.get(
   '/puntos',
