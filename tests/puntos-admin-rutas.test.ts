@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ErrorApi } from '../src/lib/errors.js';
 import { firmarAcceso } from '../src/lib/tokens.js';
 
+vi.mock('../src/db.js', () => ({
+  pool: { query: vi.fn().mockResolvedValue({ rowCount: 1, rows: [{ activo: true }] }) },
+}));
 vi.mock('../src/services/puntos-admin.service.js', () => ({
   editarPunto: vi.fn(),
   obtenerQr: vi.fn(),
