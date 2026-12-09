@@ -1,5 +1,6 @@
-import { pool } from '../db.js';
-import type { FiltrosCanjes, PaginaBeneficios } from '../validators/canjes.js';
+import { pool, transaccion } from '../db.js';
+import { ErrorApi } from '../lib/errors.js';
+import type { EditarBeneficio, FiltrosCanjes, NuevoBeneficio, PaginaBeneficios } from '../validators/canjes.js';
 
 /** Vistas administrativas paginadas. No se aceptan nombres de columnas ni SQL del cliente. */
 export async function listarBeneficios({ pagina, por_pagina }: PaginaBeneficios) {
@@ -16,6 +17,79 @@ export async function listarBeneficios({ pagina, por_pagina }: PaginaBeneficios)
     ),
   ]);
   return { datos: filas.rows, paginacion: { pagina, por_pagina, total: total.rows[0]!.total } };
+}
+
+const CAMPOS_BENEFICIO = ['nombre_beneficio', 'descripcion', 'costo_puntos',
+  'cantidad_disponible', 'entidad_administradora_id'] as const;
+
+export async function crearBeneficio(datos: NuevoBeneficio, actor: number) {
+  return transaccion(async (cliente) => {
+    const entidad = await cliente.query(
+      'SELECT 1 FROM entidad_administradora WHERE entidad_administradora_id = $1',
+      [datos.entidad_administradora_id],
+    );
+    if (!entidad.rowCount) throw new ErrorApi(422, 'REFERENCIA_INVALIDA', 'La entidad no existe');
+    const r = await cliente.query(
+      `INSERT INTO canjeo_beneficio (${CAMPOS_BENEFICIO.join(', ')})
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      CAMPOS_BENEFICIO.map((campo) => datos[campo]),
+    );
+    await cliente.query(
+      `INSERT INTO auditoria (usuario_id, accion, tabla, registro_id, despues)
+       VALUES ($1, 'crear', 'canjeo_beneficio', $2, $3::jsonb)`,
+      [actor, String(r.rows[0].canjeo_beneficio_id), JSON.stringify(r.rows[0])],
+    );
+    return r.rows[0];
+  });
+}
+
+export async function editarBeneficio(id: number, datos: EditarBeneficio, actor: number) {
+  return transaccion(async (cliente) => {
+    const anterior = await cliente.query(
+      'SELECT * FROM canjeo_beneficio WHERE canjeo_beneficio_id = $1 FOR UPDATE', [id],
+    );
+    if (!anterior.rows[0]) return null;
+    if (datos.entidad_administradora_id !== undefined) {
+      const entidad = await cliente.query(
+        'SELECT 1 FROM entidad_administradora WHERE entidad_administradora_id = $1',
+        [datos.entidad_administradora_id],
+      );
+      if (!entidad.rowCount) throw new ErrorApi(422, 'REFERENCIA_INVALIDA', 'La entidad no existe');
+    }
+    const campos = CAMPOS_BENEFICIO.filter((campo) => datos[campo] !== undefined);
+    const r = await cliente.query(
+      `UPDATE canjeo_beneficio SET ${campos.map((campo, i) => `${campo} = $${i + 2}`).join(', ')}
+       WHERE canjeo_beneficio_id = $1 RETURNING *`,
+      [id, ...campos.map((campo) => datos[campo])],
+    );
+    await cliente.query(
+      `INSERT INTO auditoria (usuario_id, accion, tabla, registro_id, antes, despues)
+       VALUES ($1, 'editar', 'canjeo_beneficio', $2, $3::jsonb, $4::jsonb)`,
+      [actor, String(id), JSON.stringify(anterior.rows[0]), JSON.stringify(r.rows[0])],
+    );
+    return r.rows[0];
+  });
+}
+
+export async function cambiarEstadoBeneficio(id: number, activo: boolean, actor: number) {
+  return transaccion(async (cliente) => {
+    const anterior = await cliente.query(
+      'SELECT * FROM canjeo_beneficio WHERE canjeo_beneficio_id = $1 FOR UPDATE', [id],
+    );
+    if (!anterior.rows[0]) return null;
+    if (anterior.rows[0].activo === activo) {
+      throw new ErrorApi(409, 'ESTADO_SIN_CAMBIOS', 'El beneficio ya tiene ese estado');
+    }
+    const r = await cliente.query(
+      'UPDATE canjeo_beneficio SET activo = $2 WHERE canjeo_beneficio_id = $1 RETURNING *', [id, activo],
+    );
+    await cliente.query(
+      `INSERT INTO auditoria (usuario_id, accion, tabla, registro_id, antes, despues)
+       VALUES ($1, $2, 'canjeo_beneficio', $3, $4::jsonb, $5::jsonb)`,
+      [actor, activo ? 'reactivar' : 'desactivar', String(id), JSON.stringify(anterior.rows[0]), JSON.stringify(r.rows[0])],
+    );
+    return r.rows[0];
+  });
 }
 
 export async function listarCanjes({ pagina, por_pagina, estado }: FiltrosCanjes) {

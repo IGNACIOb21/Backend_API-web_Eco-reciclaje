@@ -128,12 +128,15 @@ Sin `SMTP_HOST`, en desarrollo los códigos se envían a Ethereal (correos de pr
 - Las rutas públicas mantienen sus respuestas. Los datos inválidos responden **422** `DATOS_INVALIDOS` (antes 400 `VALIDACION_INVALIDA`).
 - Las escrituras ya no dependen de `REBIN_ESCRITURAS_LOCALES/COMPARTIDAS` ni de funciones SQL de Supabase: las protege la sesión de administrador.
 - Se quitaron el panel HTML anterior (`web/`), la configuración de Supabase local, los scripts `preparar-*` y las pruebas antiguas. Quedan en la rama `respaldo/2026-11-29` y en el historial de git.
-# Avance local F3-09
+## Avance local F3-09
 
 `GET /api/v1/admin/beneficios`, `GET /api/v1/admin/canjes?estado=pendiente`
 y `GET /api/v1/admin/canjes/:id` ofrecen listados paginados y detalle para
-administradores, con validación de filtros. Quedan pendientes las escrituras,
-la relación verificable administrador–entidad y el flujo transaccional de
-validación/cancelación: las funciones SQL existentes usan `auth.uid()` de
-Supabase, mientras esta API firma sus propios JWT. No llamar esas funciones
-desde este servidor ni presentar devoluciones como terminadas.
+administradores, con validación de filtros. `POST /api/v1/admin/beneficios`,
+`PATCH /api/v1/admin/beneficios/:id` y las rutas `POST .../:id/desactivar`
+y `POST .../:id/reactivar` gestionan los campos presentes en la tabla, en
+transacción con auditoría. Quedan pendientes imagen y vigencia (no existen
+en la tabla actual), la relación verificable administrador–entidad y el flujo
+transaccional de validación/cancelación: las funciones SQL existentes usan
+`auth.uid()` de Supabase, mientras esta API firma sus propios JWT. No llamar
+esas funciones desde este servidor ni presentar devoluciones como terminadas.

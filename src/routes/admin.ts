@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { requireAuth, requireRol } from '../middleware/auth.js';
-import { validarId, validarQuery } from '../middleware/validar.js';
+import { validarBody, validarId, validarQuery } from '../middleware/validar.js';
 import { ROLES_ADMIN } from '../lib/roles.js';
 import * as puntos from '../services/puntos.service.js';
 import { perfil } from '../services/auth.service.js';
 import { filtrosPuntosSchema, idSchema, paginaPanelSchema, type FiltrosPuntos } from '../validators/puntos.js';
-import { filtrosCanjesSchema, paginaBeneficiosSchema, type FiltrosCanjes, type PaginaBeneficios } from '../validators/canjes.js';
+import { editarBeneficioSchema, filtrosCanjesSchema, nuevoBeneficioSchema, paginaBeneficiosSchema,
+  type FiltrosCanjes, type PaginaBeneficios } from '../validators/canjes.js';
 import * as canjes from '../services/canjes-admin.service.js';
 import { noEncontrado } from '../lib/errors.js';
 import { manejar } from './puntos.js';
@@ -17,6 +18,31 @@ adminRouter.use(requireAuth, requireRol(...ROLES_ADMIN));
 adminRouter.get('/beneficios', validarQuery(paginaBeneficiosSchema),
   manejar(async (_req, res) => res.json(await canjes.listarBeneficios(res.locals.consulta as PaginaBeneficios))),
 );
+
+adminRouter.post('/beneficios', validarBody(nuevoBeneficioSchema),
+  manejar(async (req, res) => {
+    const beneficio = await canjes.crearBeneficio(req.body, req.auth!.usuarioId);
+    res.status(201).json({ datos: beneficio });
+  }),
+);
+
+adminRouter.patch('/beneficios/:id', validarId(idSchema), validarBody(editarBeneficioSchema),
+  manejar(async (req, res) => {
+    const beneficio = await canjes.editarBeneficio(res.locals.id as number, req.body, req.auth!.usuarioId);
+    if (!beneficio) throw noEncontrado('Beneficio no encontrado');
+    res.json({ datos: beneficio });
+  }),
+);
+
+for (const [accion, activo] of [['desactivar', false], ['reactivar', true]] as const) {
+  adminRouter.post(`/beneficios/:id/${accion}`, validarId(idSchema),
+    manejar(async (req, res) => {
+      const beneficio = await canjes.cambiarEstadoBeneficio(res.locals.id as number, activo, req.auth!.usuarioId);
+      if (!beneficio) throw noEncontrado('Beneficio no encontrado');
+      res.json({ datos: beneficio });
+    }),
+  );
+}
 
 adminRouter.get('/canjes', validarQuery(filtrosCanjesSchema),
   manejar(async (_req, res) => res.json(await canjes.listarCanjes(res.locals.consulta as FiltrosCanjes))),

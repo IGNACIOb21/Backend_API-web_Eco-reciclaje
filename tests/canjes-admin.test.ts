@@ -9,6 +9,9 @@ vi.mock('../src/services/canjes-admin.service.js', () => ({
   listarBeneficios: vi.fn(),
   listarCanjes: vi.fn(),
   detalleCanje: vi.fn(),
+  crearBeneficio: vi.fn(),
+  editarBeneficio: vi.fn(),
+  cambiarEstadoBeneficio: vi.fn(),
 }));
 
 import { crearApp } from '../src/app.js';
@@ -46,5 +49,30 @@ describe('F3-09: consultas de beneficios y canjes', () => {
     expect(detalle.body.datos.canjeo_id).toBe(8);
     expect((await request(app).get('/api/v1/admin/canjes/9').set('Authorization', admin)).status).toBe(404);
     expect((await request(app).get('/api/v1/admin/canjes/nope').set('Authorization', admin)).status).toBe(422);
+  });
+
+  it('crea, edita y cambia el estado con el actor autenticado', async () => {
+    const datos = { nombre_beneficio: 'Entrada', descripcion: null, costo_puntos: 100,
+      cantidad_disponible: 20, entidad_administradora_id: 1 };
+    vi.mocked(canjes.crearBeneficio).mockResolvedValue({ canjeo_beneficio_id: 4, ...datos });
+    vi.mocked(canjes.editarBeneficio).mockResolvedValue({ canjeo_beneficio_id: 4, ...datos, costo_puntos: 120 });
+    vi.mocked(canjes.cambiarEstadoBeneficio).mockResolvedValue({ canjeo_beneficio_id: 4, activo: false });
+    expect((await request(app).post('/api/v1/admin/beneficios').set('Authorization', admin).send(datos)).status).toBe(201);
+    expect(canjes.crearBeneficio).toHaveBeenCalledWith(datos, 1);
+    expect((await request(app).patch('/api/v1/admin/beneficios/4').set('Authorization', admin)
+      .send({ costo_puntos: 120 })).status).toBe(200);
+    expect(canjes.editarBeneficio).toHaveBeenCalledWith(4, { costo_puntos: 120 }, 1);
+    expect((await request(app).post('/api/v1/admin/beneficios/4/desactivar').set('Authorization', admin)).status).toBe(200);
+    expect(canjes.cambiarEstadoBeneficio).toHaveBeenCalledWith(4, false, 1);
+  });
+
+  it('rechaza escrituras vacías, stock negativo y ciudadanos', async () => {
+    expect((await request(app).patch('/api/v1/admin/beneficios/4').set('Authorization', admin).send({})).status).toBe(422);
+    expect((await request(app).post('/api/v1/admin/beneficios').set('Authorization', admin)
+      .send({ nombre_beneficio: 'X', costo_puntos: 1, cantidad_disponible: -1,
+        descripcion: null, entidad_administradora_id: 1 })).status).toBe(422);
+    expect((await request(app).post('/api/v1/admin/beneficios/4/desactivar')
+      .set('Authorization', ciudadano)).status).toBe(403);
+    expect(canjes.cambiarEstadoBeneficio).not.toHaveBeenCalled();
   });
 });
