@@ -166,11 +166,12 @@ export async function listarPuntosPanel(f: FiltrosPuntos) {
                                        WHERE pc.punto_reciclaje_id = p.punto_reciclaje_id AND pc.categoria_residuo_id = $3))
       AND ($4::text IS NULL OR (p.nombre_punto || ' ' || coalesce(p.direccion_completa, '')) ILIKE $4)`;
 
-  const total = await pool.query<{ total: number }>(
+  // Las tres consultas son independientes: van en paralelo (cada una usa su propia conexión del pool).
+  const total = pool.query<{ total: number }>(
     `SELECT count(*)::int AS total FROM punto_reciclaje p ${filtro}`,
     parametros,
   );
-  const r = await pool.query(
+  const filas = pool.query(
     `SELECT p.punto_reciclaje_id,
             p.nombre_punto AS nombre,
             coalesce(p.direccion_completa, '') AS direccion,
@@ -193,16 +194,17 @@ export async function listarPuntosPanel(f: FiltrosPuntos) {
     [...parametros, f.por_pagina, (f.pagina - 1) * f.por_pagina],
   );
   // Totales de toda la red (sin filtros) para las tarjetas de resumen del panel.
-  const resumen = await pool.query<{ total: number; operativos: number; desactivados: number }>(
+  const resumen = pool.query<{ total: number; operativos: number; desactivados: number }>(
     `SELECT count(*)::int AS total,
             count(*) FILTER (WHERE estado_operativo::text = 'operativo')::int AS operativos,
             count(*) FILTER (WHERE estado_operativo::text = 'fuera_servicio')::int AS desactivados
        FROM punto_reciclaje`,
   );
+  const [t, r, s] = await Promise.all([total, filas, resumen]);
   return {
     datos: r.rows,
-    paginacion: { pagina: f.pagina, por_pagina: f.por_pagina, total: total.rows[0]!.total },
-    resumen: resumen.rows[0]!,
+    paginacion: { pagina: f.pagina, por_pagina: f.por_pagina, total: t.rows[0]!.total },
+    resumen: s.rows[0]!,
   };
 }
 
@@ -215,9 +217,9 @@ export async function listarCategoriasPanel() {
 }
 
 export async function listarEntidadesPanel(pagina: number, porPagina: number) {
-  const total = await pool.query<{ total: number }>('SELECT count(*)::int AS total FROM entidad_administradora');
+  const totalP = pool.query<{ total: number }>('SELECT count(*)::int AS total FROM entidad_administradora');
   // "activo" puede no existir en todas las bases: si falta, la entidad se considera activa.
-  const r = await pool.query(
+  const filas = pool.query(
     `SELECT e.entidad_administradora_id, e.nombre_entidad AS nombre, e.tipo_entidad::text AS tipo_entidad,
             coalesce((to_jsonb(e) ->> 'activo')::boolean, true) AS activo
        FROM entidad_administradora e
@@ -225,5 +227,6 @@ export async function listarEntidadesPanel(pagina: number, porPagina: number) {
       LIMIT $1 OFFSET $2`,
     [porPagina, (pagina - 1) * porPagina],
   );
+  const [total, r] = await Promise.all([totalP, filas]);
   return { datos: r.rows, paginacion: { pagina, por_pagina: porPagina, total: total.rows[0]!.total } };
 }

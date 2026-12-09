@@ -14,17 +14,45 @@ const contrasena = z
 
 const dispositivo = z.string().trim().min(1).max(255).optional();
 
-export const registroSchema = z.object({
-  nombre_usuario: z
-    .string({ error: 'El nombre de usuario es obligatorio' })
-    .trim()
-    .min(3, 'Mínimo 3 caracteres')
-    .max(50, 'Máximo 50 caracteres')
-    .regex(/^[\p{L}\p{N}_.-]+$/u, 'Solo letras, números, punto, guion y guion bajo'),
-  correo_electronico: correo,
-  contrasena,
-  identificador_dispositivo: dispositivo,
-});
+// Las contraseñas más usadas en filtraciones (y sus variantes en español): son lo primero que prueba un atacante.
+const CONTRASENAS_COMUNES = new Set([
+  '12345678', '123456789', '1234567890', '87654321', '11111111', '00000000', '12341234', '11223344',
+  'password', 'password1', 'password123', 'passw0rd', 'qwertyui', 'qwerty123', 'qwertyuiop', 'asdfghjk',
+  'iloveyou', 'sunshine', 'princess', 'football', 'baseball', 'welcome1', 'abc12345', 'abcd1234',
+  'letmein1', 'trustno1', 'superman', 'dragon12', 'master12', 'monkey12', 'admin123', 'administrador',
+  'contrasena', 'contraseña', 'contrasena1', 'contrasena123', 'clave123', 'clave1234', 'micontrasena',
+  'teamo123', 'chile123', 'santiago', 'rebin123', 'rebin1234', 'reciclaje', 'reciclar', 'ecologia',
+]);
+
+export const registroSchema = z
+  .object({
+    nombre_usuario: z
+      .string({ error: 'El nombre de usuario es obligatorio' })
+      .trim()
+      .min(3, 'Mínimo 3 caracteres')
+      .max(50, 'Máximo 50 caracteres')
+      .regex(/^[\p{L}\p{N}_.-]+$/u, 'Solo letras, números, punto, guion y guion bajo'),
+    correo_electronico: correo,
+    contrasena,
+    identificador_dispositivo: dispositivo,
+  })
+  // Contraseñas fáciles de adivinar (recomendación OWASP: lista de contraseñas comunes, sin reglas de "mezcla").
+  .superRefine((d, ctx) => {
+    const clave = d.contrasena.toLowerCase();
+    const debil =
+      CONTRASENAS_COMUNES.has(clave) ||
+      /^(.)\1+$/.test(clave) || // "aaaaaaaa"
+      clave === d.nombre_usuario.toLowerCase() ||
+      clave === d.correo_electronico ||
+      clave === d.correo_electronico.split('@')[0];
+    if (debil) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['contrasena'],
+        message: 'Esa contraseña es muy fácil de adivinar. Usa una frase o combina palabras y números',
+      });
+    }
+  });
 
 // Acepta también los nombres del login anterior ({ email, password }) para no romper a quien ya lo usaba.
 const nombresAnteriores = (cuerpo: unknown) => {
