@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { requireAuth, requireRol } from '../middleware/auth.js';
-import { validarQuery } from '../middleware/validar.js';
+import { noEncontrado } from '../lib/errors.js';
+import { validarBody, validarId, validarQuery } from '../middleware/validar.js';
 import { ROLES_ADMIN } from '../lib/roles.js';
 import * as puntos from '../services/puntos.service.js';
+import * as puntosAdmin from '../services/puntos-admin.service.js';
 import { perfil } from '../services/auth.service.js';
-import { filtrosPuntosSchema, paginaPanelSchema, type FiltrosPuntos } from '../validators/puntos.js';
+import { editarPuntoSchema, filtrosPuntosSchema, idSchema, paginaPanelSchema, type FiltrosPuntos } from '../validators/puntos.js';
 import { manejar } from './puntos.js';
 
 /** Rutas del panel de administración (carpeta admin/). Todas exigen sesión de administrador. */
@@ -23,6 +25,33 @@ adminRouter.get(
   validarQuery(filtrosPuntosSchema),
   manejar(async (_req, res) => {
     res.json(await puntos.listarPuntosPanel(res.locals.consulta as FiltrosPuntos));
+  }),
+);
+
+adminRouter.patch('/puntos/:id',
+  validarId(idSchema), validarBody(editarPuntoSchema),
+  manejar(async (req, res) => {
+    const punto = await puntosAdmin.editarPunto(res.locals.id as number, req.body, req.auth!.usuarioId);
+    if (!punto) throw noEncontrado('Punto no encontrado');
+    res.json({ datos: punto });
+  }),
+);
+
+adminRouter.get('/puntos/:id/qr',
+  validarId(idSchema),
+  manejar(async (_req, res) => {
+    const qr = await puntosAdmin.obtenerQr(res.locals.id as number);
+    if (!qr) throw noEncontrado('Punto no encontrado');
+    res.set('Cache-Control', 'no-store').json({ datos: qr });
+  }),
+);
+
+adminRouter.post('/puntos/:id/qr/rotar',
+  validarId(idSchema),
+  manejar(async (req, res) => {
+    const qr = await puntosAdmin.rotarQr(res.locals.id as number, req.auth!.usuarioId);
+    if (!qr) throw noEncontrado('Punto no encontrado');
+    res.set('Cache-Control', 'no-store').json({ datos: qr });
   }),
 );
 

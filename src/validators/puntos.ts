@@ -36,6 +36,23 @@ export const nuevoPuntoSchema = z
   })
   .strict();
 
+const horarioSchema = z.record(z.string().max(40), z.unknown())
+  .refine((valor) => JSON.stringify(valor).length <= 4096, 'El horario es demasiado largo');
+
+/** Edición parcial; las categorías se reemplazan solo si se incluyen. */
+export const editarPuntoSchema = z.object({
+  nombre_punto: z.string().trim().min(1).max(100).optional(),
+  direccion_completa: z.string().trim().min(1).max(200).optional(),
+  comuna: z.string().trim().min(1).max(60).optional(),
+  coordenada_latitud: z.number().finite().min(-90).max(90).optional(),
+  coordenada_longitud: z.number().finite().min(-180).max(180).optional(),
+  entidad_administradora_id: z.number().int().positive().max(MAX_INT).optional(),
+  horario: horarioSchema.nullable().optional(),
+  contacto: z.string().trim().max(150).nullable().optional(),
+  materiales: z.array(z.number().int().positive().max(MAX_INT)).min(1).max(25)
+    .refine((ids) => new Set(ids).size === ids.length, 'No se pueden repetir materiales').optional(),
+}).strict().refine((datos) => Object.keys(datos).length > 0, 'Indica al menos un campo para actualizar');
+
 export const ORDENES_PUNTOS = ['nombre', '-nombre', 'comuna', '-comuna', 'actualizado_en', '-actualizado_en'] as const;
 
 const textoOpcional = (max: number) =>
@@ -64,4 +81,5 @@ export const paginaPanelSchema = z.object({
 });
 
 export type NuevoPunto = z.infer<typeof nuevoPuntoSchema>;
+export type EditarPunto = z.infer<typeof editarPuntoSchema>;
 export type FiltrosPuntos = z.infer<typeof filtrosPuntosSchema>;

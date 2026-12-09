@@ -68,7 +68,7 @@ puntosRouter.post(
   ...soloAdmin,
   validarBody(nuevoPuntoSchema),
   manejar(async (req, res) => {
-    res.status(201).json({ datos: await puntos.crearPunto(req.body) });
+    res.status(201).json({ datos: await puntos.crearPunto(req.body, req.auth!.usuarioId) });
   }),
 );
 
@@ -76,8 +76,8 @@ puntosRouter.post(
   '/puntos/:id/desactivar',
   ...soloAdmin,
   validarId(idSchema),
-  manejar(async (_req, res) => {
-    const punto = await puntos.desactivarPunto(res.locals.id as number);
+  manejar(async (req, res) => {
+    const punto = await puntos.desactivarPunto(res.locals.id as number, req.auth!.usuarioId);
     if (!punto) throw noEncontrado('Punto no encontrado');
     res.json({ datos: punto });
   }),
@@ -87,8 +87,8 @@ puntosRouter.post(
   '/puntos/:id/reactivar',
   ...soloAdmin,
   validarId(idSchema),
-  manejar(async (_req, res) => {
-    const punto = await puntos.reactivarPunto(res.locals.id as number);
+  manejar(async (req, res) => {
+    const punto = await puntos.reactivarPunto(res.locals.id as number, req.auth!.usuarioId);
     if (!punto) throw noEncontrado('Punto no encontrado');
     res.json({ datos: punto });
   }),

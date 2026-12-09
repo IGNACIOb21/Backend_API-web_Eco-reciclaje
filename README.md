@@ -60,12 +60,35 @@ Con `DATABASE_URL=postgres://postgres:postgres@localhost:5432/rebin` y `DB_SSL=f
 | `0002_datos_base.sql` | Solo en una base nueva | Roles, materiales y puntos de ejemplo |
 | `0003_login.sql` | Siempre | Columnas de login en `usuario`, tablas `codigo_verificacion` y `refresh_token`, roles `ciudadano` y `administrador`. Copia el correo de las cuentas antiguas desde `auth.users` |
 | `0004_panel.sql` | Siempre | Columna `actualizado_en` en `punto_reciclaje` |
+| `0006_puntos_qr.sql` | Siempre | Compatibilidad de desarrollo: horario/contacto, QR y auditoría. La base oficial ya tiene esas estructuras desde F1-04/F1-05 |
 
 Si la tabla `usuario` ya existe (el Supabase del equipo), `0001` y `0002` se saltan. Las otras solo **agregan** lo que falta: no borran ni cambian datos existentes.
 
 > ⚠️ **Antes de ejecutar `db:migrate` sobre el Supabase compartido**, acuérdalo con el equipo y haz un respaldo. La migración permite cuentas sin `auth_id` y crea un índice único por correo (si hay correos repetidos, falla sin aplicar ese cambio).
 >
 > **Cuentas antiguas de Supabase Auth (login de la versión anterior):** con `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY` en el `.env`, entran con su contraseña de siempre. La API la comprueba en Supabase la primera vez, la guarda como propia (argon2id) y desde entonces ya no consulta a Supabase. Sin esas variables, `npm run db:seed-admin` con su correo le asigna una contraseña nueva y mantiene sus roles.
+
+### Gestión de puntos y QR (F3-01)
+
+Todas las rutas siguientes requieren el rol administrador; F2-05 definirá el
+alcance final por entidad. No se cambia ni se borra el QR al desactivar puntos.
+
+| Método | Ruta | Para qué |
+|---|---|---|
+| PATCH | `/api/v1/admin/puntos/:id` | Editar datos, horario JSON, contacto y/o reemplazar materiales |
+| GET | `/api/v1/admin/puntos/:id/qr` | Ver código, contenido del QR y fecha; `Cache-Control: no-store` |
+| POST | `/api/v1/admin/puntos/:id/qr/rotar` | Renovar secreto y dejar constancia en auditoría sin registrar el secreto |
+
+El contenido es `rebin://punto/<codigo>?s=<secreto>&id=<id>`. Trátalo como
+credencial: no registrarlo en logs, no ponerlo en rutas públicas y no incluirlo
+en la auditoría. Crear, editar, desactivar y reactivar puntos dejan registro de
+auditoría con el usuario del JWT. Como `api_rotar_qr` requiere `auth.uid()` de
+Supabase Auth, esta API JWT hace la rotación autorizada directamente en SQL
+dentro de una transacción; no llama esa función sin contexto.
+
+Esta rama necesita aún pruebas de integración con PostgreSQL y la revisión de
+permisos F2-05. La representación visual y descarga del QR corresponden a F4-05.
+No ejecutar migraciones sobre la base compartida sin coordinación y respaldo.
 
 ## Endpoints (`/api/v1`)
 
