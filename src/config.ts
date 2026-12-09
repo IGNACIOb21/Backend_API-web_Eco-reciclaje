@@ -13,6 +13,12 @@ const esquema = z.object({
   ACCESS_TOKEN_TTL_MIN: z.coerce.number().int().positive().default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  // Cuántos proxies hay delante de la API (Render/Railway = 1). Con 0 se ignora X-Forwarded-For: si la API
+  // está expuesta directo (Docker local) y se confía en esa cabecera, cualquiera la falsifica y se salta
+  // el límite de intentos del login.
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+  // Peticiones por minuto y por IP para toda la API (frena abusos y descargas masivas en bucle).
+  LIMITE_GENERAL_POR_MIN: z.coerce.number().int().positive().default(300),
   // Correo (verificación de cuenta). Sin SMTP_HOST, en desarrollo se usa Ethereal (correos de mentira).
   SMTP_HOST: z.string().optional().transform((v) => v?.trim() || undefined),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
