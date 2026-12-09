@@ -75,6 +75,7 @@ alcance final por entidad. No se cambia ni se borra el QR al desactivar puntos.
 
 | Método | Ruta | Para qué |
 |---|---|---|
+| GET | `/api/v1/admin/puntos/:id` | Detalle para edición, con horario/contacto y materiales, sin secreto QR |
 | PATCH | `/api/v1/admin/puntos/:id` | Editar datos, horario JSON, contacto y/o reemplazar materiales |
 | GET | `/api/v1/admin/puntos/:id/qr` | Ver código, contenido del QR y fecha; `Cache-Control: no-store` |
 | POST | `/api/v1/admin/puntos/:id/qr/rotar` | Renovar secreto y dejar constancia en auditoría sin registrar el secreto |

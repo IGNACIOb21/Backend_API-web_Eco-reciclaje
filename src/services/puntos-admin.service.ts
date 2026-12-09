@@ -5,6 +5,21 @@ import type { EditarPunto } from '../validators/puntos.js';
 const COLUMNAS = ['nombre_punto', 'direccion_completa', 'comuna', 'coordenada_latitud',
   'coordenada_longitud', 'entidad_administradora_id', 'horario', 'contacto'] as const;
 
+/** Detalle completo para editar sin perder horario, contacto ni categorías. Nunca incluye secreto QR. */
+export async function detallePunto(id: number) {
+  const r = await pool.query(
+    `SELECT p.punto_reciclaje_id, p.nombre_punto, p.direccion_completa, p.comuna,
+            p.coordenada_latitud::float8 AS coordenada_latitud,
+            p.coordenada_longitud::float8 AS coordenada_longitud,
+            p.entidad_administradora_id, p.horario, p.contacto,
+            coalesce(array_agg(pc.categoria_residuo_id ORDER BY pc.categoria_residuo_id)
+              FILTER (WHERE pc.categoria_residuo_id IS NOT NULL), '{}'::integer[]) AS materiales
+     FROM punto_reciclaje p LEFT JOIN punto_categoria pc USING (punto_reciclaje_id)
+     WHERE p.punto_reciclaje_id = $1
+     GROUP BY p.punto_reciclaje_id`, [id]);
+  return r.rows[0] ?? null;
+}
+
 /** Todo en una transacción: actualización, categorías y auditoría. */
 export async function editarPunto(id: number, datos: EditarPunto, actor: number) {
   return transaccion(async (cliente) => {

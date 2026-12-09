@@ -28,6 +28,15 @@ adminRouter.get(
   }),
 );
 
+adminRouter.get('/puntos/:id',
+  validarId(idSchema),
+  manejar(async (_req, res) => {
+    const punto = await puntosAdmin.detallePunto(res.locals.id as number);
+    if (!punto) throw noEncontrado('Punto no encontrado');
+    res.json({ datos: punto });
+  }),
+);
+
 adminRouter.patch('/puntos/:id',
   validarId(idSchema), validarBody(editarPuntoSchema),
   manejar(async (req, res) => {

@@ -8,6 +8,7 @@ vi.mock('../src/db.js', () => ({
   pool: { query: vi.fn().mockResolvedValue({ rowCount: 1, rows: [{ activo: true }] }) },
 }));
 vi.mock('../src/services/puntos-admin.service.js', () => ({
+  detallePunto: vi.fn(),
   editarPunto: vi.fn(),
   obtenerQr: vi.fn(),
   rotarQr: vi.fn(),
@@ -33,6 +34,16 @@ const qr = { codigo: 'A12345678901', contenido: 'rebin://punto/A12345678901?s=ab
 beforeEach(() => vi.clearAllMocks());
 
 describe('F3-01: rutas de edición y QR', () => {
+  it('lee el detalle sin exponer el secreto QR', async () => {
+    vi.mocked(puntosAdmin.detallePunto).mockResolvedValue({
+      punto_reciclaje_id: 2, nombre_punto: 'Punto Plaza', materiales: [1, 2], horario: { lunes: '9 a 18' },
+    });
+    const r = await request(app).get('/api/v1/admin/puntos/2').set('Authorization', admin);
+    expect(r.status).toBe(200);
+    expect(r.body.datos.materiales).toEqual([1, 2]);
+    expect(JSON.stringify(r.body)).not.toContain('secreto');
+    expect((await request(app).get('/api/v1/admin/puntos/2').set('Authorization', ciudadano)).status).toBe(403);
+  });
   it('no permite leer ni rotar secretos sin permiso', async () => {
     for (const metodo of ['get', 'post'] as const) {
       const ruta = metodo === 'get' ? '/api/v1/admin/puntos/2/qr' : '/api/v1/admin/puntos/2/qr/rotar';
