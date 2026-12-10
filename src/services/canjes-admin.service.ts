@@ -9,6 +9,7 @@ export async function listarBeneficios({ pagina, por_pagina }: PaginaBeneficios)
     pool.query(
       `SELECT b.canjeo_beneficio_id, b.nombre_beneficio, b.descripcion, b.costo_puntos,
               b.cantidad_disponible, b.entidad_administradora_id, b.activo,
+              b.imagen_url, b.vigencia_inicio, b.vigencia_fin,
               e.nombre_entidad AS entidad_nombre
          FROM canjeo_beneficio b
          JOIN entidad_administradora e USING (entidad_administradora_id)
@@ -20,9 +21,17 @@ export async function listarBeneficios({ pagina, por_pagina }: PaginaBeneficios)
 }
 
 const CAMPOS_BENEFICIO = ['nombre_beneficio', 'descripcion', 'costo_puntos',
-  'cantidad_disponible', 'entidad_administradora_id'] as const;
+  'cantidad_disponible', 'entidad_administradora_id', 'imagen_url', 'vigencia_inicio', 'vigencia_fin'] as const;
+
+function comprobarVigencia(inicio: string | Date | null, fin: string | Date | null) {
+  if (inicio && fin && new Date(fin).getTime() < new Date(inicio).getTime()) {
+    throw new ErrorApi(422, 'VIGENCIA_INVALIDA', 'El fin no puede ser anterior al inicio',
+      { vigencia_fin: ['Revisa la vigencia completa del beneficio'] });
+  }
+}
 
 export async function crearBeneficio(datos: NuevoBeneficio, actor: number) {
+  comprobarVigencia(datos.vigencia_inicio, datos.vigencia_fin);
   return transaccion(async (cliente) => {
     const entidad = await cliente.query(
       'SELECT 1 FROM entidad_administradora WHERE entidad_administradora_id = $1',
@@ -31,7 +40,7 @@ export async function crearBeneficio(datos: NuevoBeneficio, actor: number) {
     if (!entidad.rowCount) throw new ErrorApi(422, 'REFERENCIA_INVALIDA', 'La entidad no existe');
     const r = await cliente.query(
       `INSERT INTO canjeo_beneficio (${CAMPOS_BENEFICIO.join(', ')})
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+       VALUES (${CAMPOS_BENEFICIO.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`,
       CAMPOS_BENEFICIO.map((campo) => datos[campo]),
     );
     await cliente.query(
@@ -49,6 +58,13 @@ export async function editarBeneficio(id: number, datos: EditarBeneficio, actor:
       'SELECT * FROM canjeo_beneficio WHERE canjeo_beneficio_id = $1 FOR UPDATE', [id],
     );
     if (!anterior.rows[0]) return null;
+    // Un PATCH puede incluir solo una fecha: se valida contra la otra guardada,
+    // dentro del bloqueo, para evitar invalidar la vigencia con cambios simultáneos.
+    const actual = anterior.rows[0];
+    comprobarVigencia(
+      datos.vigencia_inicio !== undefined ? datos.vigencia_inicio : actual.vigencia_inicio,
+      datos.vigencia_fin !== undefined ? datos.vigencia_fin : actual.vigencia_fin,
+    );
     if (datos.entidad_administradora_id !== undefined) {
       const entidad = await cliente.query(
         'SELECT 1 FROM entidad_administradora WHERE entidad_administradora_id = $1',

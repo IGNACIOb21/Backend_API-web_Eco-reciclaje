@@ -65,7 +65,9 @@ describe('F3-09: consultas de beneficios y canjes', () => {
     vi.mocked(canjes.editarBeneficio).mockResolvedValue({ canjeo_beneficio_id: 4, ...datos, costo_puntos: 120 });
     vi.mocked(canjes.cambiarEstadoBeneficio).mockResolvedValue({ canjeo_beneficio_id: 4, activo: false });
     expect((await request(app).post('/api/v1/admin/beneficios').set('Authorization', admin).send(datos)).status).toBe(201);
-    expect(canjes.crearBeneficio).toHaveBeenCalledWith(datos, 1);
+    expect(canjes.crearBeneficio).toHaveBeenCalledWith({
+      ...datos, imagen_url: null, vigencia_inicio: null, vigencia_fin: null,
+    }, 1);
     expect((await request(app).patch('/api/v1/admin/beneficios/4').set('Authorization', admin)
       .send({ costo_puntos: 120 })).status).toBe(200);
     expect(canjes.editarBeneficio).toHaveBeenCalledWith(4, { costo_puntos: 120 }, 1);
@@ -81,6 +83,37 @@ describe('F3-09: consultas de beneficios y canjes', () => {
     expect((await request(app).post('/api/v1/admin/beneficios/4/desactivar')
       .set('Authorization', ciudadano)).status).toBe(403);
     expect(canjes.cambiarEstadoBeneficio).not.toHaveBeenCalled();
+  });
+
+  it('acepta imagen y fechas con zona horaria sin completar los demás campos del PATCH', async () => {
+    vi.mocked(canjes.editarBeneficio).mockResolvedValue({ canjeo_beneficio_id: 4 });
+    const datos = {
+      imagen_url: 'https://example.com/beneficio.png',
+      vigencia_inicio: '2026-12-01T09:00:00-03:00',
+      vigencia_fin: '2026-12-31T23:59:59-03:00',
+    };
+    expect((await request(app).patch('/api/v1/admin/beneficios/4')
+      .set('Authorization', admin).send(datos)).status).toBe(200);
+    expect(canjes.editarBeneficio).toHaveBeenCalledWith(4, datos, 1);
+    const limpiar = { imagen_url: null, vigencia_fin: null };
+    expect((await request(app).patch('/api/v1/admin/beneficios/4')
+      .set('Authorization', admin).send(limpiar)).status).toBe(200);
+    expect(canjes.editarBeneficio).toHaveBeenLastCalledWith(4, limpiar, 1);
+  });
+
+  it('rechaza URLs no HTTP, fechas inválidas, sin zona horaria y rangos invertidos', async () => {
+    for (const datos of [
+      { imagen_url: 'javascript:alert(1)' },
+      { imagen_url: 'file:///imagen.png' },
+      { imagen_url: 'https://' },
+      { vigencia_inicio: '2026-12-15T10:00:00' },
+      { vigencia_fin: '2026-02-30T10:00:00Z' },
+      { vigencia_inicio: '2026-12-15T10:00:00Z', vigencia_fin: '2026-12-15T09:59:59Z' },
+    ]) {
+      expect((await request(app).patch('/api/v1/admin/beneficios/4')
+        .set('Authorization', admin).send(datos)).status).toBe(422);
+    }
+    expect(canjes.editarBeneficio).not.toHaveBeenCalled();
   });
 
   it('normaliza código y motivo y obtiene el actor exclusivamente del JWT', async () => {

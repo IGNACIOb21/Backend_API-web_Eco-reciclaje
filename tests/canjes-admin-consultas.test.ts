@@ -31,10 +31,11 @@ describe('F3-09: consultas y auditoría', () => {
       .mockResolvedValueOnce({ rows: [{ canjeo_beneficio_id: 7, nombre_beneficio: 'Entrada' }] })
       .mockResolvedValueOnce({ rows: [] });
     const datos = { nombre_beneficio: 'Entrada', descripcion: null, costo_puntos: 100,
-      cantidad_disponible: 5, entidad_administradora_id: 2 };
+      cantidad_disponible: 5, entidad_administradora_id: 2,
+      imagen_url: null, vigencia_inicio: null, vigencia_fin: null };
     const r = await crearBeneficio(datos, 3);
     expect(r.canjeo_beneficio_id).toBe(7);
-    expect(consultas.cliente.mock.calls[1]![1]).toEqual(['Entrada', null, 100, 5, 2]);
+    expect(consultas.cliente.mock.calls[1]![1]).toEqual(['Entrada', null, 100, 5, 2, null, null, null]);
     expect(consultas.cliente.mock.calls[2]![1][0]).toBe(3);
   });
 

@@ -8,6 +8,7 @@ $archivoClave = Join-Path $temporal 'clave'
 $registro = Join-Path $temporal 'postgres.log'
 $clave = [guid]::NewGuid().ToString('N')
 $urlAnterior = $env:CANJES_DATABASE_URL_TEST
+$sqlAnterior = $env:F309_SQL_OFICIAL
 $arrancado = $false
 $codigo = 1
 
@@ -27,10 +28,15 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "No se pudo iniciar PostgreSQL. Registro: $registro" }
     $arrancado = $true
     $env:CANJES_DATABASE_URL_TEST = "postgresql://postgres:${clave}@127.0.0.1:${puerto}/postgres"
+    $sqlHermano = Join-Path $PSScriptRoot '..\..\Eco_Reciclaje\backend\eco_reciclaje'
+    if (-not $env:F309_SQL_OFICIAL -and (Test-Path (Join-Path $sqlHermano '17_beneficios_vigencia.sql'))) {
+        $env:F309_SQL_OFICIAL = (Resolve-Path $sqlHermano).Path
+    }
     & npx.cmd vitest run tests/canjes-admin.test.ts tests/canjes-admin-consultas.test.ts tests/canjes-transacciones.test.ts
     $codigo = $LASTEXITCODE
 } finally {
     $env:CANJES_DATABASE_URL_TEST = $urlAnterior
+    $env:F309_SQL_OFICIAL = $sqlAnterior
     if ($arrancado) {
         & $pgctl -D $datos -m fast -w stop
         if ($LASTEXITCODE -eq 0) { Remove-Item $temporal -Recurse -Force }
