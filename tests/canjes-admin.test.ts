@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { firmarAcceso } from '../src/lib/tokens.js';
+import { ErrorApi } from '../src/lib/errors.js';
 
 vi.mock('../src/db.js', () => ({
   pool: { query: vi.fn().mockResolvedValue({ rowCount: 1, rows: [{ total: 0 }] }) },
@@ -12,6 +13,8 @@ vi.mock('../src/services/canjes-admin.service.js', () => ({
   crearBeneficio: vi.fn(),
   editarBeneficio: vi.fn(),
   cambiarEstadoBeneficio: vi.fn(),
+  validarCanje: vi.fn(),
+  cancelarCanje: vi.fn(),
 }));
 
 import { crearApp } from '../src/app.js';
@@ -22,7 +25,11 @@ const admin = `Bearer ${firmarAcceso(1, ['administrador'])}`;
 const ciudadano = `Bearer ${firmarAcceso(2, ['ciudadano'])}`;
 const pagina = { datos: [], paginacion: { pagina: 1, por_pagina: 20, total: 0 } };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(canjes.validarCanje).mockReset();
+  vi.mocked(canjes.cancelarCanje).mockReset();
+});
 
 describe('F3-09: consultas de beneficios y canjes', () => {
   it('pagina beneficios y filtra canjes por estado validado', async () => {
@@ -58,7 +65,9 @@ describe('F3-09: consultas de beneficios y canjes', () => {
     vi.mocked(canjes.editarBeneficio).mockResolvedValue({ canjeo_beneficio_id: 4, ...datos, costo_puntos: 120 });
     vi.mocked(canjes.cambiarEstadoBeneficio).mockResolvedValue({ canjeo_beneficio_id: 4, activo: false });
     expect((await request(app).post('/api/v1/admin/beneficios').set('Authorization', admin).send(datos)).status).toBe(201);
-    expect(canjes.crearBeneficio).toHaveBeenCalledWith(datos, 1);
+    expect(canjes.crearBeneficio).toHaveBeenCalledWith({
+      ...datos, imagen_url: null, vigencia_inicio: null, vigencia_fin: null,
+    }, 1);
     expect((await request(app).patch('/api/v1/admin/beneficios/4').set('Authorization', admin)
       .send({ costo_puntos: 120 })).status).toBe(200);
     expect(canjes.editarBeneficio).toHaveBeenCalledWith(4, { costo_puntos: 120 }, 1);
@@ -74,5 +83,78 @@ describe('F3-09: consultas de beneficios y canjes', () => {
     expect((await request(app).post('/api/v1/admin/beneficios/4/desactivar')
       .set('Authorization', ciudadano)).status).toBe(403);
     expect(canjes.cambiarEstadoBeneficio).not.toHaveBeenCalled();
+  });
+
+  it('acepta imagen y fechas con zona horaria sin completar los demás campos del PATCH', async () => {
+    vi.mocked(canjes.editarBeneficio).mockResolvedValue({ canjeo_beneficio_id: 4 });
+    const datos = {
+      imagen_url: 'https://example.com/beneficio.png',
+      vigencia_inicio: '2026-12-01T09:00:00-03:00',
+      vigencia_fin: '2026-12-31T23:59:59-03:00',
+    };
+    expect((await request(app).patch('/api/v1/admin/beneficios/4')
+      .set('Authorization', admin).send(datos)).status).toBe(200);
+    expect(canjes.editarBeneficio).toHaveBeenCalledWith(4, datos, 1);
+    const limpiar = { imagen_url: null, vigencia_fin: null };
+    expect((await request(app).patch('/api/v1/admin/beneficios/4')
+      .set('Authorization', admin).send(limpiar)).status).toBe(200);
+    expect(canjes.editarBeneficio).toHaveBeenLastCalledWith(4, limpiar, 1);
+  });
+
+  it('rechaza URLs no HTTP, fechas inválidas, sin zona horaria y rangos invertidos', async () => {
+    for (const datos of [
+      { imagen_url: 'javascript:alert(1)' },
+      { imagen_url: 'file:///imagen.png' },
+      { imagen_url: 'https://' },
+      { vigencia_inicio: '2026-12-15T10:00:00' },
+      { vigencia_fin: '2026-02-30T10:00:00Z' },
+      { vigencia_inicio: '2026-12-15T10:00:00Z', vigencia_fin: '2026-12-15T09:59:59Z' },
+    ]) {
+      expect((await request(app).patch('/api/v1/admin/beneficios/4')
+        .set('Authorization', admin).send(datos)).status).toBe(422);
+    }
+    expect(canjes.editarBeneficio).not.toHaveBeenCalled();
+  });
+
+  it('normaliza código y motivo y obtiene el actor exclusivamente del JWT', async () => {
+    vi.mocked(canjes.validarCanje).mockResolvedValue(null);
+    vi.mocked(canjes.cancelarCanje).mockResolvedValue(null);
+    expect((await request(app).post('/api/v1/admin/canjes/8/validar').set('Authorization', admin)
+      .send({ codigo: ' abc12345 ' })).status).toBe(404);
+    expect(canjes.validarCanje).toHaveBeenCalledWith(8, 'ABC12345', 1);
+    expect((await request(app).post('/api/v1/admin/canjes/8/cancelar').set('Authorization', admin)
+      .send({ motivo: ' Sin disponibilidad ' })).status).toBe(404);
+    expect(canjes.cancelarCanje).toHaveBeenCalledWith(8, 'Sin disponibilidad', 1);
+  });
+
+  it('exige código y motivo, rechaza actor y monto enviados por el cliente', async () => {
+    for (const [accion, cuerpo] of [
+      ['validar', { codigo: ' ' }],
+      ['validar', { codigo: 'A'.repeat(13) }],
+      ['validar', { codigo: 'ABC12345', actor: 999 }],
+      ['cancelar', { motivo: ' ' }],
+      ['cancelar', { motivo: 'X'.repeat(1001) }],
+      ['cancelar', { motivo: 'Sin stock', puntos_devueltos: 9000 }],
+    ] as const) {
+      expect((await request(app).post(`/api/v1/admin/canjes/8/${accion}`)
+        .set('Authorization', admin).send(cuerpo)).status).toBe(422);
+    }
+    expect(canjes.validarCanje).not.toHaveBeenCalled();
+    expect(canjes.cancelarCanje).not.toHaveBeenCalled();
+  });
+
+  it('protege entrega/cancelación y comunica los conflictos de transición', async () => {
+    for (const accion of ['validar', 'cancelar']) {
+      expect((await request(app).post(`/api/v1/admin/canjes/8/${accion}`)).status).toBe(401);
+      expect((await request(app).post(`/api/v1/admin/canjes/8/${accion}`)
+        .set('Authorization', ciudadano)).status).toBe(403);
+    }
+    expect(canjes.validarCanje).not.toHaveBeenCalled();
+    expect(canjes.cancelarCanje).not.toHaveBeenCalled();
+    vi.mocked(canjes.cancelarCanje).mockRejectedValue(new ErrorApi(409, 'CANJE_NO_CANCELABLE', 'Ya finalizado'));
+    const r = await request(app).post('/api/v1/admin/canjes/8/cancelar')
+      .set('Authorization', admin).send({ motivo: 'Sin stock' });
+    expect(r.status).toBe(409);
+    expect(r.body.error.codigo).toBe('CANJE_NO_CANCELABLE');
   });
 });

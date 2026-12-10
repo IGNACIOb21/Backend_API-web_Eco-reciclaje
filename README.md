@@ -62,6 +62,7 @@ Con `DATABASE_URL=postgres://postgres:postgres@localhost:5432/rebin` y `DB_SSL=f
 | `0004_panel.sql` | Siempre | Columna `actualizado_en` en `punto_reciclaje` |
 | `0005_catalogos.sql` | Siempre | Completa `icono`, `correo_contacto` y `activo` para catálogos; equivalente de desarrollo a `backend/eco_reciclaje/16_estado_catalogos.sql` |
 | `0006_puntos_qr.sql` | Siempre | Compatibilidad de desarrollo: horario/contacto, QR y auditoría. La base oficial ya tiene esas estructuras desde F1-04/F1-05 |
+| `0007_beneficios_vigencia.sql` | Siempre | Crea el catálogo de beneficios en desarrollo si falta; añade URL de imagen, fechas y restricciones. La app requiere además el SQL oficial `17_beneficios_vigencia.sql` |
 
 Si la tabla `usuario` ya existe (el Supabase del equipo), `0001` y `0002` se saltan. Las otras solo **agregan** lo que falta: no borran ni cambian datos existentes.
 
@@ -175,6 +176,7 @@ Sin `SMTP_HOST`, en desarrollo los códigos se envían a Ethereal (correos de pr
 - Las rutas públicas mantienen sus respuestas. Los datos inválidos responden **422** `DATOS_INVALIDOS` (antes 400 `VALIDACION_INVALIDA`).
 - Las escrituras ya no dependen de `REBIN_ESCRITURAS_LOCALES/COMPARTIDAS` ni de funciones SQL de Supabase: las protege la sesión de administrador.
 - Se quitaron el panel HTML anterior (`web/`), la configuración de Supabase local, los scripts `preparar-*` y las pruebas antiguas. Quedan en la rama `respaldo/2026-11-29` y en el historial de git.
+
 ## Avance local F3-09
 
 `GET /api/v1/admin/beneficios`, `GET /api/v1/admin/canjes?estado=pendiente`
@@ -182,8 +184,69 @@ y `GET /api/v1/admin/canjes/:id` ofrecen listados paginados y detalle para
 administradores, con validación de filtros. `POST /api/v1/admin/beneficios`,
 `PATCH /api/v1/admin/beneficios/:id` y las rutas `POST .../:id/desactivar`
 y `POST .../:id/reactivar` gestionan los campos presentes en la tabla, en
-transacción con auditoría. Quedan pendientes imagen y vigencia (no existen
-en la tabla actual), la relación verificable administrador–entidad y el flujo
-transaccional de validación/cancelación: las funciones SQL existentes usan
-`auth.uid()` de Supabase, mientras esta API firma sus propios JWT. No llamar
-esas funciones desde este servidor ni presentar devoluciones como terminadas.
+transacción con auditoría.
+
+Los beneficios aceptan `imagen_url` (HTTP/HTTPS, hasta 2048 caracteres),
+`vigencia_inicio` y `vigencia_fin` (ISO 8601 con zona horaria, por ejemplo
+`2026-12-31T23:59:59-03:00`). Son opcionales al crear; `null` elimina la imagen
+o deja esa fecha sin límite. En PATCH los campos omitidos se conservan.
+Se rechaza un fin anterior al inicio, incluso al editar una sola fecha contra
+la otra almacenada. El listado administrativo incluye esos tres campos y
+también beneficios futuros/vencidos para poder gestionarlos.
+
+El archivo oficial `Eco_Reciclaje/backend/eco_reciclaje/17_beneficios_vigencia.sql`
+actualiza el catálogo `app_beneficios()` para ocultar beneficios fuera de vigencia
+y agrega un trigger que impide emitir nuevos canjes fuera de fecha. Conserva
+la firma de esa función y permite entregar/cancelar canjes ya emitidos.
+La API administra una URL de imagen, no sube archivos. Su visualización en la
+app requiere adaptar el cliente; no se agregó una columna al contrato RPC
+existente de la app.
+
+| Método | Ruta | Cuerpo y resultado |
+|---|---|---|
+| POST | `/api/v1/admin/canjes/:id/validar` | `{ "codigo": "ABC12345" }`: exige el código del canje solicitado y marca entregado con actor y fecha |
+| POST | `/api/v1/admin/canjes/:id/cancelar` | `{ "motivo": "Sin disponibilidad" }`: cancela y devuelve el cargo histórico; responde `datos.puntos_devueltos` |
+
+Ambas operaciones aceptan únicamente canjes `pendiente` o `aprobado`, bloquean
+la misma fila con `FOR UPDATE` y guardan la auditoría en la misma transacción.
+Una repetición o una transición incompatible responde 409; código incorrecto
+o cuerpo inválido, 422; canje inexistente, 404.
+El actor procede del JWT, nunca del cuerpo. Las rutas conservan la protección
+actual para `administrador` y `super_admin`.
+
+La devolución se calcula con los movimientos `canje_beneficio` del usuario y
+canje, no con el costo actual del beneficio. Un canje sin cargo se cancela con
+devolución cero. Si existe una devolución previa, se rechaza la operación.
+El stock oficial es una capacidad: la app descuenta los canjes no cancelados ni
+rechazados; cancelar libera un cupo sin incrementar `cantidad_disponible`.
+
+Las funciones oficiales `api_validar_canje`/`api_cancelar_canje` requieren
+`auth.uid()` de Supabase; estas rutas realizan SQL transaccional equivalente
+con el actor del JWT propio, sin invocarlas con un contexto de sesión falso.
+
+### Pruebas F3-09
+
+- Aisladas: `npx vitest run tests/canjes-admin.test.ts tests/canjes-admin-consultas.test.ts`.
+- PostgreSQL temporal en Windows (requiere `initdb` y `pg_ctl` en PATH):
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/probar-canjes-aislado.ps1`.
+  La política de ejecución se establece solo para ese proceso. El script crea
+  una instancia en un directorio temporal nuevo, usa un puerto libre y una
+  contraseña aleatoria, ejecuta las tres suites y apaga/elimina esa instancia.
+- Alternativa en una base de pruebas explícita: definir `CANJES_DATABASE_URL_TEST`
+  y ejecutar `npx vitest run tests/canjes-transacciones.test.ts`.
+  La suite crea y elimina únicamente un esquema aleatorio propio; sin esa
+  variable se omite. Usa un subconjunto de tablas/constraints de fase 1.
+- Se verifican concurrencia (cancelar/cancelar y entregar/cancelar), devolución
+  única, cargo histórico, ausencia de cargo, rollback por fallo de auditoría,
+  persistencia de imagen/fechas y PATCH parciales sin pérdida de campos.
+- Si existe el repositorio hermano `Eco_Reciclaje`, el script usa automáticamente
+  `17_beneficios_vigencia.sql` y su prueba SQL. En otra ubicación, establecer
+  `F309_SQL_OFICIAL` con la carpeta `backend/eco_reciclaje`. Se sustituye únicamente
+  el namespace `public` por el esquema aleatorio de pruebas; se verifica que
+  las migraciones puedan ejecutarse dos veces. Si no se indica la carpeta,
+  se omite solo la prueba del catálogo/trigger oficial.
+
+**Pendiente para cerrar la tarjeta:** aplicar el SQL oficial al entorno acordado,
+integrar permisos por entidad de F2-05 y el alta de canjes de F3-07, conectar las
+pantallas F4-09 y validar el flujo completo con la app y el esquema oficial.
+Las pruebas temporales no equivalen a esa validación de punta a punta.
