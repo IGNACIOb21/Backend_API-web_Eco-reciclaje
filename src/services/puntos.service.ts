@@ -51,7 +51,7 @@ export async function materialesDelPunto(id: number) {
 export async function listarMateriales() {
   const r = await pool.query(
     `SELECT categoria_residuo_id, codigo, nombre_categoria, codigo_color, descripcion_categoria, destino_reciclaje
-       FROM categoria_residuo ORDER BY nombre_categoria LIMIT 100`,
+       FROM categoria_residuo WHERE activo ORDER BY nombre_categoria LIMIT 100`,
   );
   return r.rows;
 }
@@ -59,7 +59,7 @@ export async function listarMateriales() {
 export async function listarEntidades() {
   const r = await pool.query(
     `SELECT entidad_administradora_id, nombre_entidad, tipo_entidad::text AS tipo_entidad
-       FROM entidad_administradora ORDER BY nombre_entidad LIMIT 100`,
+       FROM entidad_administradora WHERE activo ORDER BY nombre_entidad LIMIT 100`,
   );
   return r.rows;
 }
@@ -71,11 +71,11 @@ const datosInvalidos = () =>
 
 export async function crearPunto(p: NuevoPunto, actor: number): Promise<Punto & { materiales: number[] }> {
   return transaccion(async (c) => {
-    const entidad = await c.query('SELECT 1 FROM entidad_administradora WHERE entidad_administradora_id = $1', [
+    const entidad = await c.query('SELECT 1 FROM entidad_administradora WHERE entidad_administradora_id = $1 AND activo', [
       p.entidad_administradora_id,
     ]);
     const materiales = await c.query<{ n: number }>(
-      'SELECT count(*)::int AS n FROM categoria_residuo WHERE categoria_residuo_id = ANY($1::int[])',
+      'SELECT count(*)::int AS n FROM categoria_residuo WHERE categoria_residuo_id = ANY($1::int[]) AND activo',
       [p.materiales],
     );
     if (!entidad.rowCount || materiales.rows[0]!.n !== p.materiales.length) throw datosInvalidos();
@@ -210,7 +210,8 @@ export async function listarPuntosPanel(f: FiltrosPuntos) {
 
 export async function listarCategoriasPanel() {
   const r = await pool.query(
-    `SELECT categoria_residuo_id, nombre_categoria AS nombre, coalesce(codigo_color, '#888888') AS codigo_color
+    `SELECT categoria_residuo_id, nombre_categoria AS nombre, codigo, icono, activo,
+            descripcion_categoria, destino_reciclaje, coalesce(codigo_color, '#888888') AS codigo_color
        FROM categoria_residuo ORDER BY nombre_categoria`,
   );
   return r.rows;
@@ -218,10 +219,9 @@ export async function listarCategoriasPanel() {
 
 export async function listarEntidadesPanel(pagina: number, porPagina: number) {
   const totalP = pool.query<{ total: number }>('SELECT count(*)::int AS total FROM entidad_administradora');
-  // "activo" puede no existir en todas las bases: si falta, la entidad se considera activa.
   const filas = pool.query(
     `SELECT e.entidad_administradora_id, e.nombre_entidad AS nombre, e.tipo_entidad::text AS tipo_entidad,
-            coalesce((to_jsonb(e) ->> 'activo')::boolean, true) AS activo
+             e.correo_contacto, e.activo
        FROM entidad_administradora e
       ORDER BY e.nombre_entidad, e.entidad_administradora_id
       LIMIT $1 OFFSET $2`,
