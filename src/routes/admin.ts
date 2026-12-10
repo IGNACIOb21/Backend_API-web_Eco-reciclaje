@@ -5,7 +5,7 @@ import { ROLES_ADMIN } from '../lib/roles.js';
 import * as puntos from '../services/puntos.service.js';
 import { perfil } from '../services/auth.service.js';
 import { filtrosPuntosSchema, idSchema, paginaPanelSchema, type FiltrosPuntos } from '../validators/puntos.js';
-import { editarBeneficioSchema, filtrosCanjesSchema, nuevoBeneficioSchema, paginaBeneficiosSchema,
+import { cancelarCanjeSchema, editarBeneficioSchema, filtrosCanjesSchema, nuevoBeneficioSchema, paginaBeneficiosSchema, validarCanjeSchema,
   type FiltrosCanjes, type PaginaBeneficios } from '../validators/canjes.js';
 import * as canjes from '../services/canjes-admin.service.js';
 import { noEncontrado } from '../lib/errors.js';
@@ -51,6 +51,22 @@ adminRouter.get('/canjes', validarQuery(filtrosCanjesSchema),
 adminRouter.get('/canjes/:id', validarId(idSchema),
   manejar(async (_req, res) => {
     const canje = await canjes.detalleCanje(res.locals.id as number);
+    if (!canje) throw noEncontrado('Canje no encontrado');
+    res.json({ datos: canje });
+  }),
+);
+
+adminRouter.post('/canjes/:id/validar', validarId(idSchema), validarBody(validarCanjeSchema),
+  manejar(async (req, res) => {
+    const canje = await canjes.validarCanje(res.locals.id as number, req.body.codigo, req.auth!.usuarioId);
+    if (!canje) throw noEncontrado('Canje no encontrado');
+    res.json({ datos: canje });
+  }),
+);
+
+adminRouter.post('/canjes/:id/cancelar', validarId(idSchema), validarBody(cancelarCanjeSchema),
+  manejar(async (req, res) => {
+    const canje = await canjes.cancelarCanje(res.locals.id as number, req.body.motivo, req.auth!.usuarioId);
     if (!canje) throw noEncontrado('Canje no encontrado');
     res.json({ datos: canje });
   }),

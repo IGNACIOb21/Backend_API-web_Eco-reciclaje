@@ -27,3 +27,11 @@ export const editarBeneficioSchema = camposBeneficio.partial().strict().refine(
 );
 export type NuevoBeneficio = z.infer<typeof nuevoBeneficioSchema>;
 export type EditarBeneficio = z.infer<typeof editarBeneficioSchema>;
+
+export const validarCanjeSchema = z.object({
+  codigo: z.string().trim().min(1).max(12).toUpperCase(),
+}).strict();
+
+export const cancelarCanjeSchema = z.object({
+  motivo: z.string().trim().min(1).max(1000),
+}).strict();

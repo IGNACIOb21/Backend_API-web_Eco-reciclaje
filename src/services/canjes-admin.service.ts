@@ -120,3 +120,94 @@ export async function detalleCanje(id: number) {
   );
   return r.rows[0] ?? null;
 }
+
+interface Canje {
+  canjeo_id: number;
+  usuario_id: number;
+  canjeo_beneficio_id: number;
+  estado_canje: string | null;
+  codigo_canje: string | null;
+  fecha: Date;
+  fecha_validacion: Date | null;
+  validado_por: number | null;
+  motivo_cancelacion: string | null;
+}
+
+const esCanjePendiente = (canje: Canje) =>
+  canje.estado_canje === 'pendiente' || canje.estado_canje === 'aprobado';
+
+/** JWT propio: replica la transición de api_validar_canje con el actor autenticado. */
+export async function validarCanje(id: number, codigo: string, actor: number) {
+  return transaccion(async (cliente) => {
+    const anterior = await cliente.query<Canje>(
+      'SELECT * FROM canjeo WHERE canjeo_id = $1 FOR UPDATE', [id],
+    );
+    const canje = anterior.rows[0];
+    if (!canje) return null;
+    // Se exige que el código corresponda al id solicitado, nunca a otro canje.
+    if (!canje.codigo_canje || canje.codigo_canje !== codigo.trim().toUpperCase()) {
+      throw new ErrorApi(422, 'CODIGO_INCORRECTO', 'El código no corresponde a este canje');
+    }
+    if (!esCanjePendiente(canje)) {
+      throw new ErrorApi(409, 'CANJE_NO_VALIDO', 'Solo se puede entregar un canje pendiente o aprobado');
+    }
+    const r = await cliente.query<Canje>(
+      `UPDATE canjeo SET estado_canje = 'entregado', fecha_validacion = now(), validado_por = $2
+       WHERE canjeo_id = $1 RETURNING *`, [id, actor],
+    );
+    await cliente.query(
+      `INSERT INTO auditoria (usuario_id, accion, tabla, registro_id, antes, despues)
+       VALUES ($1, 'validar', 'canjeo', $2, $3::jsonb, $4::jsonb)`,
+      [actor, String(id), JSON.stringify(canje), JSON.stringify(r.rows[0])],
+    );
+    return r.rows[0]!;
+  });
+}
+
+/** El bloqueo compartido por validar/cancelar permite una sola transición final. */
+export async function cancelarCanje(id: number, motivo: string, actor: number) {
+  if (!motivo.trim()) throw new ErrorApi(422, 'MOTIVO_REQUERIDO', 'Indica el motivo de cancelación');
+  return transaccion(async (cliente) => {
+    const anterior = await cliente.query<Canje>(
+      'SELECT * FROM canjeo WHERE canjeo_id = $1 FOR UPDATE', [id],
+    );
+    const canje = anterior.rows[0];
+    if (!canje) return null;
+    if (!esCanjePendiente(canje)) {
+      throw new ErrorApi(409, 'CANJE_NO_CANCELABLE', 'Solo se puede cancelar un canje pendiente o aprobado');
+    }
+    // Se devuelve el cargo histórico, no el precio actual del beneficio.
+    const movimientos = await cliente.query<{ cobrado: number; devoluciones: number }>(
+      `SELECT greatest(-coalesce(sum(cantidad_puntos)
+                FILTER (WHERE tipo_movimiento = 'canje_beneficio'), 0), 0)::int AS cobrado,
+              count(*) FILTER (WHERE tipo_movimiento = 'devolucion_canje')::int AS devoluciones
+         FROM movimiento_punto
+        WHERE usuario_id = $1 AND id_referencia = $2
+          AND tipo_movimiento IN ('canje_beneficio', 'devolucion_canje')`,
+      [canje.usuario_id, id],
+    );
+    const { cobrado, devoluciones } = movimientos.rows[0]!;
+    if (devoluciones > 0) {
+      throw new ErrorApi(409, 'CANJE_YA_REEMBOLSADO', 'El canje ya tiene una devolución registrada');
+    }
+    const r = await cliente.query<Canje>(
+      `UPDATE canjeo SET estado_canje = 'cancelado', motivo_cancelacion = $2, validado_por = $3
+       WHERE canjeo_id = $1 RETURNING *`, [id, motivo.trim(), actor],
+    );
+    if (cobrado > 0) {
+      await cliente.query(
+        `INSERT INTO movimiento_punto (usuario_id, tipo_movimiento, cantidad_puntos, id_referencia)
+         VALUES ($1, 'devolucion_canje', $2, $3)`, [canje.usuario_id, cobrado, id],
+      );
+    }
+    // El stock de la app se calcula contando canjes no cancelados/rechazados:
+    // cambiar el estado libera el cupo; no incrementar cantidad_disponible.
+    const resultado = { ...r.rows[0]!, puntos_devueltos: cobrado };
+    await cliente.query(
+      `INSERT INTO auditoria (usuario_id, accion, tabla, registro_id, antes, despues)
+       VALUES ($1, 'cancelar', 'canjeo', $2, $3::jsonb, $4::jsonb)`,
+      [actor, String(id), JSON.stringify(canje), JSON.stringify(resultado)],
+    );
+    return resultado;
+  });
+}
