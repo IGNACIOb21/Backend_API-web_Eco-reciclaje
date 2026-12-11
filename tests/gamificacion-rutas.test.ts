@@ -10,6 +10,7 @@ vi.mock('../src/services/gamificacion-admin.service.js', () => ({
   listarMetas: vi.fn(), guardarMeta: vi.fn(),
   listarFamilias: vi.fn(), crearFamilia: vi.fn(), editarFamilia: vi.fn(),
   crearNivel: vi.fn(), editarNivel: vi.fn(),
+  listarConfig: vi.fn(), cambiarConfig: vi.fn(),
 }));
 import { crearApp } from '../src/app.js';
 import * as gamificacion from '../src/services/gamificacion-admin.service.js';
@@ -31,6 +32,8 @@ beforeEach(() => {
   vi.mocked(gamificacion.editarFamilia).mockResolvedValue([]);
   vi.mocked(gamificacion.crearNivel).mockResolvedValue({ logro_id: 1 });
   vi.mocked(gamificacion.editarNivel).mockResolvedValue({ logro_id: 1 });
+  vi.mocked(gamificacion.listarConfig).mockResolvedValue([]);
+  vi.mocked(gamificacion.cambiarConfig).mockResolvedValue({ clave: 'max_misiones_semana', valor: 5 });
 });
 
 describe('F3-13: contrato provisional de misiones y metas', () => {
@@ -79,5 +82,21 @@ describe('F3-13: contrato provisional de misiones y metas', () => {
       .send({ umbral_logro: 2 })).status).toBe(200);
     expect((await request(app).patch(`${ruta}/EXPLORADOR`).set('Authorization', admin)
       .send({ nombre: 'Reciclador' })).status).toBe(422);
+  });
+  it('solo plataforma cambia ajustes tipados, sin claves ni campos extras', async () => {
+    const ruta = '/api/v1/admin/gamificacion/config';
+    expect((await request(app).get(ruta).set('Authorization', entidad)).status).toBe(403);
+    expect((await request(app).get(ruta).set('Authorization', admin)).status).toBe(200);
+    expect((await request(app).patch(`${ruta}/no_existe`).set('Authorization', admin)
+      .send({ valor: 5 })).status).toBe(422);
+    expect((await request(app).patch(`${ruta}/max_misiones_semana`).set('Authorization', admin)
+      .send({ valor: 51 })).status).toBe(422);
+    expect((await request(app).patch(`${ruta}/bonus_misiones_habilitado`).set('Authorization', admin)
+      .send({ valor: 'false' })).status).toBe(422);
+    expect((await request(app).patch(`${ruta}/max_misiones_semana`).set('Authorization', admin)
+      .send({ valor: 5, usuario_id: 2 })).status).toBe(422);
+    expect((await request(app).patch(`${ruta}/max_misiones_semana`).set('Authorization', admin)
+      .send({ valor: 5 })).status).toBe(200);
+    expect(gamificacion.cambiarConfig).toHaveBeenCalledWith('max_misiones_semana', 5, 1);
   });
 });

@@ -45,7 +45,8 @@ describe.skipIf(!url || !oficial)('F3-13: SQL de misiones de la app en base aisl
       CREATE FUNCTION app_usuario_id() RETURNS integer LANGUAGE sql STABLE AS $$
         SELECT nullif(current_setting('app.test_usuario', true), '')::integer $$;
       INSERT INTO usuario VALUES (1), (2);`);
-    for (const archivo of ['22_tipo_recompensa_mision.sql', '23_misiones_app.sql']) {
+    for (const archivo of ['22_tipo_recompensa_mision.sql', '23_misiones_app.sql',
+      '24_config_gamificacion.sql']) {
       const sql = (await readFile(path.join(oficial!, archivo), 'utf8'))
         .replaceAll('public.', `${esquema}.`);
       await pool.query(sql);
@@ -61,7 +62,9 @@ describe.skipIf(!url || !oficial)('F3-13: SQL de misiones de la app en base aisl
   });
   beforeEach(async () => {
     await pool.query(`TRUNCATE movimiento_punto, mision_reclamo, mision, reciclaje,
-      reporte_punto, sugerencia_punto, calificacion_punto RESTART IDENTITY CASCADE`);
+      reporte_punto, sugerencia_punto, calificacion_punto RESTART IDENTITY CASCADE;
+      UPDATE config_gamificacion SET valor = CASE clave
+        WHEN 'max_misiones_semana' THEN '10'::jsonb ELSE 'true'::jsonb END`);
   });
 
   it('misión nueva del panel aparece en la app y el progreso cuenta solo aprobados de la semana', async () => {
@@ -142,11 +145,39 @@ describe.skipIf(!url || !oficial)('F3-13: SQL de misiones de la app en base aisl
       c.release();
     }
   });
-  it('prueba estructural oficial con rollback', async () => {
-    const sql = (await readFile(path.join(oficial!, 'pruebas/prueba_misiones_app.sql'), 'utf8'))
-      .replaceAll('public.', `${esquema}.`);
+  it('aplica el límite visible y desactiva bonus tanto en lista como en pago', async () => {
+    await pool.query(`INSERT INTO mision(codigo,titulo,metrica,meta,puntos,bonus,activa)
+      VALUES ('reportar_1','Reporta','reportes',1,10,5,true),
+        ('reportar_2','Otro reporte','reportes',1,20,4,true);
+      INSERT INTO reporte_punto(usuario_id,fecha_reporte) VALUES (1,now());
+      UPDATE config_gamificacion SET valor = '1'::jsonb
+        WHERE clave = 'max_misiones_semana';
+      UPDATE config_gamificacion SET valor = 'false'::jsonb
+        WHERE clave = 'bonus_misiones_habilitado'`);
     const c = await pool.connect();
-    try { await c.query(sql); }
-    finally { await c.query('ROLLBACK'); c.release(); }
+    try {
+      await c.query(`SET app.test_usuario = '1'`);
+      expect((await c.query(`SELECT ${esquema}.app_misiones_semana() AS datos`)).rows[0].datos)
+        .toMatchObject([{ codigo: 'reportar_1', puntos: 10, bonus: false }]);
+      await expect(c.query(`SELECT ${esquema}.app_reclamar_mision(2)`))
+        .rejects.toMatchObject({ message: 'mision_no_encontrada' });
+      expect((await c.query(`SELECT ${esquema}.app_reclamar_mision(1) AS datos`)).rows[0].datos)
+        .toEqual({ puntos: 10 });
+      expect((await pool.query('SELECT cantidad_puntos FROM movimiento_punto')).rows[0])
+        .toMatchObject({ cantidad_puntos: 10 });
+    } finally {
+      await c.query('RESET app.test_usuario');
+      c.release();
+    }
+  });
+  it('prueba estructural oficial con rollback', async () => {
+    const c = await pool.connect();
+    try {
+      for (const archivo of ['prueba_misiones_app.sql', 'prueba_config_gamificacion.sql']) {
+        const sql = (await readFile(path.join(oficial!, 'pruebas', archivo), 'utf8'))
+          .replaceAll('public.', `${esquema}.`);
+        await c.query(sql);
+      }
+    } finally { await c.query('ROLLBACK'); c.release(); }
   });
 });
