@@ -71,6 +71,7 @@ Con `DATABASE_URL=postgres://postgres:postgres@localhost:5432/rebin` y `DB_SSL=f
 | `0013_eventos.sql` | En bases mínimas de desarrollo | F3-16: crea eventos e inscripciones si faltan; añade lugar y cupos. En la base oficial aplicar `21_eventos_cupos.sql` |
 | `0014_servicios.sql` | En bases mínimas de desarrollo | F3-19: crea la tabla de servicios si falta; el esquema oficial ya la contiene |
 | `0015_config_gamificacion.sql` | En bases mínimas de desarrollo | F3-13: ajustes tipados de misiones. En la base oficial aplicar `24_config_gamificacion.sql` después de 22 y 23 |
+| `0016_eventos_aforo.sql` | Después de `0013` | F3-16: triggers para inscripciones concurrentes y reducción de aforo. En la base oficial aplicar `25_eventos_aforo.sql` después de 21 |
 
 Si la tabla `usuario` ya existe (el Supabase del equipo), `0001` y `0002` se saltan. Las otras solo **agregan** lo que falta: no borran ni cambian datos existentes.
 
@@ -402,6 +403,11 @@ ni las migraciones se aplicaron a la base compartida.
 transaccional de cupos, validar que el evento creado aparezca en la app y
 definir permisos por entidad con F2-05. La ausencia de control de cupos
 en el flujo de inscripción de la app impide declarar F3-16 terminada.
+`0016_eventos_aforo.sql` y el SQL oficial `25_eventos_aforo.sql` preparan
+una garantía adicional en la base: incluso las inserciones concurrentes
+en `evento_usuario` esperan el bloqueo del evento y nunca superan `cupos`.
+El control se probó en PostgreSQL temporal; **no está desplegado** ni
+reemplaza la conexión de la app al flujo de inscripción.
 
 ## Avance parcial F3-19: servicios de terceros
 
