@@ -63,6 +63,7 @@ Con `DATABASE_URL=postgres://postgres:postgres@localhost:5432/rebin` y `DB_SSL=f
 | `0005_catalogos.sql` | Siempre | Completa `icono`, `correo_contacto` y `activo` para catálogos; equivalente de desarrollo a `backend/eco_reciclaje/16_estado_catalogos.sql` |
 | `0006_puntos_qr.sql` | Siempre | Compatibilidad de desarrollo: horario/contacto, QR y auditoría. La base oficial ya tiene esas estructuras desde F1-04/F1-05 |
 | `0007_beneficios_vigencia.sql` | Siempre | Crea el catálogo de beneficios en desarrollo si falta; añade URL de imagen, fechas y restricciones. La app requiere además el SQL oficial `17_beneficios_vigencia.sql` |
+| `0008_alertas_mantenimiento.sql` | Si existen reportes y tickets | F3-10: responsable y estado previo del punto para alertas; índice único de ticket por reporte. En la base nueva mínima se omite hasta instalar el esquema oficial. En la base oficial usar también `18_alertas_mantenimiento.sql` |
 
 Si la tabla `usuario` ya existe (el Supabase del equipo), `0001` y `0002` se saltan. Las otras solo **agregan** lo que falta: no borran ni cambian datos existentes.
 
@@ -250,3 +251,37 @@ con el actor del JWT propio, sin invocarlas con un contexto de sesión falso.
 integrar permisos por entidad de F2-05 y el alta de canjes de F3-07, conectar las
 pantallas F4-09 y validar el flujo completo con la app y el esquema oficial.
 Las pruebas temporales no equivalen a esa validación de punta a punta.
+
+## Avance local F3-10: reportes y alertas
+
+Rutas administrativas con JWT (`administrador`/`super_admin`):
+
+| Método | Ruta | Resultado |
+|---|---|---|
+| GET | `/admin/reportes?pagina&por_pagina&estado` | Reportes paginados, con `foto_disponible` y ticket asociado |
+| POST | `/admin/reportes/:id/alerta` | Crea un ticket único y pone el reporte `en_revision` |
+| GET | `/admin/alertas?pagina&por_pagina&estado&urgente` | Bandeja paginada, urgentes primero (`danio_estructura`); `urgente=true` filtra |
+| GET | `/admin/alertas/:id` | Detalle del ticket y reporte |
+| PATCH | `/admin/alertas/:id` | `{ "notas_mantenimiento": "..." }`, solo si está abierto |
+| POST | `/admin/alertas/:id/asignar` | `{ "administrador_id": 2 }`, solo si está pendiente |
+| POST | `/admin/alertas/:id/iniciar` | `{ "nota": "..." }`, solo el asignado |
+| POST | `/admin/alertas/:id/resolver` | `{ "nota": "..." }`, solo el asignado |
+
+Crear/asignar/iniciar/resolver se ejecutan en transacción con auditoría y actor
+del JWT. Iniciar cambia el punto a `mantenimiento` y guarda su estado anterior;
+resolver restaura el estado si no quedan otras alertas en proceso y el punto
+sigue en mantenimiento. Un punto puesto `fuera_servicio` mientras tanto no se
+reactiva. Las transiciones repetidas responden 409; no se permiten puntos fuera
+de servicio al iniciar.
+
+**Foto:** se devuelve solo `foto_disponible`, nunca `ruta_foto` privada. La URL
+firmada, su expiración y el permiso de lectura esperan la integración F2-07;
+no se inventa una URL pública. Los permisos por entidad esperan F2-05.
+Antes de aplicar `0008` o `18` a la base acordada, revisar duplicados de
+`ticket_mantenimiento.reporte_punto_id`: el índice único fallaría si los hay.
+
+Verificación: `npx vitest run tests/alertas-rutas.test.ts` y
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/probar-canjes-aislado.ps1`.
+La segunda orden ejecuta también los casos F3-10 en un esquema aislado de una
+instancia PostgreSQL temporal. Faltan la integración con F4-10, fotos firmadas,
+permisos por entidad y una prueba de punta a punta con la base oficial.

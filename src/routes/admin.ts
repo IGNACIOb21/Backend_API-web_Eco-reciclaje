@@ -12,11 +12,54 @@ import { editarPuntoSchema, filtrosPuntosSchema, idSchema, paginaPanelSchema, ty
 import { cancelarCanjeSchema, editarBeneficioSchema, filtrosCanjesSchema, nuevoBeneficioSchema, paginaBeneficiosSchema, validarCanjeSchema,
   type FiltrosCanjes, type PaginaBeneficios } from '../validators/canjes.js';
 import * as canjes from '../services/canjes-admin.service.js';
+import * as alertas from '../services/alertas-admin.service.js';
+import { asignarAlertaSchema, editarAlertaSchema, filtrosAlertasSchema, filtrosReportesSchema, notaAlertaSchema,
+  type FiltrosAlertas, type FiltrosReportes } from '../validators/alertas.js';
 import { manejar } from './puntos.js';
 
 /** Rutas del panel de administración (carpeta admin/). Todas exigen sesión de administrador. */
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRol(...ROLES_ADMIN));
+
+adminRouter.get('/reportes', validarQuery(filtrosReportesSchema),
+  manejar(async (_req, res) => res.json(await alertas.listarReportes(res.locals.consulta as FiltrosReportes))));
+adminRouter.post('/reportes/:id/alerta', validarId(idSchema),
+  manejar(async (req, res) => {
+    const creado = await alertas.crearAlerta(res.locals.id as number, req.auth!.usuarioId);
+    if (!creado) throw noEncontrado('Reporte no encontrado');
+    res.status(201).json({ datos: creado });
+  }));
+adminRouter.get('/alertas', validarQuery(filtrosAlertasSchema),
+  manejar(async (_req, res) => res.json(await alertas.listarAlertas(res.locals.consulta as FiltrosAlertas))));
+adminRouter.get('/alertas/:id', validarId(idSchema),
+  manejar(async (_req, res) => {
+    const alerta = await alertas.detalleAlerta(res.locals.id as number);
+    if (!alerta) throw noEncontrado('Alerta no encontrada');
+    res.json({ datos: alerta });
+  }));
+adminRouter.patch('/alertas/:id', validarId(idSchema), validarBody(editarAlertaSchema),
+  manejar(async (req, res) => {
+    const alerta = await alertas.cambiarAlerta(res.locals.id as number, 'editar',
+      req.auth!.usuarioId, req.body.notas_mantenimiento);
+    if (!alerta) throw noEncontrado('Alerta no encontrada');
+    res.json({ datos: alerta });
+  }));
+adminRouter.post('/alertas/:id/asignar', validarId(idSchema), validarBody(asignarAlertaSchema),
+  manejar(async (req, res) => {
+    const alerta = await alertas.cambiarAlerta(res.locals.id as number, 'asignar',
+      req.auth!.usuarioId, req.body.administrador_id);
+    if (!alerta) throw noEncontrado('Alerta no encontrada');
+    res.json({ datos: alerta });
+  }));
+for (const accion of ['iniciar', 'resolver'] as const) {
+  adminRouter.post(`/alertas/:id/${accion}`, validarId(idSchema), validarBody(notaAlertaSchema),
+    manejar(async (req, res) => {
+      const alerta = await alertas.cambiarAlerta(res.locals.id as number, accion,
+        req.auth!.usuarioId, req.body.nota);
+      if (!alerta) throw noEncontrado('Alerta no encontrada');
+      res.json({ datos: alerta });
+    }));
+}
 
 adminRouter.get('/beneficios', validarQuery(paginaBeneficiosSchema),
   manejar(async (_req, res) => res.json(await canjes.listarBeneficios(res.locals.consulta as PaginaBeneficios))),
