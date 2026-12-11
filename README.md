@@ -65,6 +65,8 @@ Con `DATABASE_URL=postgres://postgres:postgres@localhost:5432/rebin` y `DB_SSL=f
 | `0007_beneficios_vigencia.sql` | Siempre | Crea el catálogo de beneficios en desarrollo si falta; añade URL de imagen, fechas y restricciones. La app requiere además el SQL oficial `17_beneficios_vigencia.sql` |
 | `0008_alertas_mantenimiento.sql` | Si existen reportes y tickets | F3-10: responsable y estado previo del punto para alertas; índice único de ticket por reporte. En la base nueva mínima se omite hasta instalar el esquema oficial. En la base oficial usar también `18_alertas_mantenimiento.sql` |
 | `0009_moderacion.sql` | Si existen calificaciones | F3-11: tabla e índice de alertas únicas por comentario/usuario. En la base oficial aplicar también `19_moderacion_calificaciones.sql` para añadir el id en el RPC de la app |
+| `0010_sugerencias_tipo.sql` | Siempre, en transacción separada | F4-07: añade `sugerencia_punto` al enum de notificaciones; en la base oficial aplicar también `20_notificacion_sugerencia.sql` fuera de una transacción |
+| `0011_sugerencias.sql` | Después de `0010` | Tablas e índice de desarrollo para sugerencias y notificaciones; el esquema oficial ya contiene las tablas |
 
 Si la tabla `usuario` ya existe (el Supabase del equipo), `0001` y `0002` se saltan. Las otras solo **agregan** lo que falta: no borran ni cambian datos existentes.
 
@@ -310,3 +312,24 @@ anterior, que incluye PostgreSQL y la prueba SQL oficial en un esquema temporal.
 **Pendiente:** conectar el cliente de la app a un mecanismo autorizado para
 alertar opiniones, integrar F4-10 y F2-05, y validar en el entorno acordado.
 No se aplicaron migraciones en la base compartida.
+
+## Avance local F4-07: revisión de sugerencias de puntos
+
+| Método | Ruta | Uso |
+|---|---|---|
+| GET | `/admin/sugerencias?estado=pendiente&pagina=1&por_pagina=20` | Bandeja filtrada y paginada |
+| GET | `/admin/sugerencias/:id` | Detalle, con `foto_disponible` pero sin `ruta_foto` privada |
+| POST | `/admin/sugerencias/:id/aprobar` | Cuerpo del alta de puntos (`nombre_punto`, dirección, comuna, coordenadas, entidad y `materiales`); crea punto, categorías y QR mediante el trigger |
+| POST | `/admin/sugerencias/:id/rechazar` | `{ "motivo": "..." }` obligatorio, hasta 500 caracteres |
+
+Solo `super_admin` puede consultar o revisar. La fila se bloquea en una
+transacción: una segunda revisión devuelve 409; aprobación o rechazo deja
+auditoría y notificación al autor cuando existe. Si falla cualquier paso,
+se revierte la operación completa. No se devuelve el secreto QR.
+
+Pruebas: `npx vitest run tests/sugerencias-rutas.test.ts` y
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/probar-canjes-aislado.ps1`
+(PostgreSQL temporal, sin tocar la base compartida). La foto espera URLs
+firmadas F2-07; el alcance definitivo por entidad depende de F2-05.
+Faltan validación con API real, SQL oficial en el entorno acordado y
+prueba de punta a punta con la app.

@@ -17,11 +17,40 @@ import { asignarAlertaSchema, editarAlertaSchema, filtrosAlertasSchema, filtrosR
   type FiltrosAlertas, type FiltrosReportes } from '../validators/alertas.js';
 import * as moderacion from '../services/moderacion.service.js';
 import { filtrosModeracionSchema, ocultarComentarioSchema, type FiltrosModeracion } from '../validators/moderacion.js';
+import * as sugerencias from '../services/sugerencias-admin.service.js';
+import { aprobarSugerenciaSchema, filtrosSugerenciasSchema, rechazarSugerenciaSchema,
+  type FiltrosSugerencias } from '../validators/sugerencias.js';
 import { manejar } from './puntos.js';
 
 /** Rutas del panel de administración (carpeta admin/). Todas exigen sesión de administrador. */
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRol(...ROLES_ADMIN));
+
+// La bandeja F4-07 pertenece a administración de plataforma, no a entidades.
+adminRouter.use('/sugerencias', requireRol('super_admin'));
+adminRouter.get('/sugerencias', validarQuery(filtrosSugerenciasSchema),
+  manejar(async (_req, res) => res.json(
+    await sugerencias.listarSugerencias(res.locals.consulta as FiltrosSugerencias))));
+adminRouter.get('/sugerencias/:id', validarId(idSchema),
+  manejar(async (_req, res) => {
+    const sugerencia = await sugerencias.detalleSugerencia(res.locals.id as number);
+    if (!sugerencia) throw noEncontrado('Sugerencia no encontrada');
+    res.json({ datos: sugerencia });
+  }));
+adminRouter.post('/sugerencias/:id/aprobar', validarId(idSchema), validarBody(aprobarSugerenciaSchema),
+  manejar(async (req, res) => {
+    const resultado = await sugerencias.aprobarSugerencia(res.locals.id as number,
+      req.body, req.auth!.usuarioId);
+    if (!resultado) throw noEncontrado('Sugerencia no encontrada');
+    res.json({ datos: resultado });
+  }));
+adminRouter.post('/sugerencias/:id/rechazar', validarId(idSchema), validarBody(rechazarSugerenciaSchema),
+  manejar(async (req, res) => {
+    const resultado = await sugerencias.rechazarSugerencia(res.locals.id as number,
+      req.body.motivo, req.auth!.usuarioId);
+    if (!resultado) throw noEncontrado('Sugerencia no encontrada');
+    res.json({ datos: resultado });
+  }));
 
 adminRouter.get('/moderacion', validarQuery(filtrosModeracionSchema),
   manejar(async (_req, res) => res.json(await moderacion.listarModeracion(res.locals.consulta as FiltrosModeracion))));
