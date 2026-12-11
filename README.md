@@ -365,6 +365,15 @@ metas, conectar la app —su `app_misiones_semana()` actual devuelve una lista
 vacía—, y validar logros con el SQL oficial y permisos F2-05. No se alteró
 la base compartida.
 
+En la rama SQL local `tarea/f3-13-misiones-app` se prepararon
+`22_tipo_recompensa_mision.sql` y `23_misiones_app.sql`: lista semanal y
+reclamo transaccional con una recompensa única por usuario y semana. La
+prueba `tests/misiones-app-sql.test.ts` usa un esquema PostgreSQL temporal,
+incluido el rol `authenticated`, pago concurrente y la prueba SQL oficial
+con `ROLLBACK`. **No desplegado**: antes de activarlo hay que comprobar que
+los escaneos y depósitos de F2 se registran como reciclajes sin/con punto,
+respectivamente, y probar con la app conectada al entorno acordado.
+
 ## Avance parcial F3-16: eventos de reciclaje
 
 `GET /admin/eventos` lista eventos paginados con número de inscritos;
