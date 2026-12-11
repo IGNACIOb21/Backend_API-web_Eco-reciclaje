@@ -5,6 +5,8 @@ import { validarBody, validarId, validarQuery } from '../middleware/validar.js';
 import * as puntos from '../services/puntos.service.js';
 import { ROLES_ADMIN } from '../lib/roles.js';
 import { idSchema, nuevoPuntoSchema, paginaPublicaSchema } from '../validators/puntos.js';
+import * as moderacion from '../services/moderacion.service.js';
+import { alertarComentarioSchema } from '../validators/moderacion.js';
 
 /** Envuelve un handler async para que sus errores lleguen al manejador central. */
 export const manejar =
@@ -15,6 +17,16 @@ export const manejar =
 const soloAdmin = [requireAuth, requireRol(...ROLES_ADMIN)];
 
 export const puntosRouter = Router();
+
+// Usuarios del JWT propio: una alerta por autor y comentario, nunca autoalertas.
+puntosRouter.post('/calificaciones/:id/alertar', requireAuth,
+  validarId(idSchema), validarBody(alertarComentarioSchema),
+  manejar(async (req, res) => {
+    const alerta = await moderacion.alertarComentario(res.locals.id as number,
+      req.auth!.usuarioId, req.body.motivo);
+    if (!alerta) throw noEncontrado('Calificación no encontrada');
+    res.status(201).json({ datos: alerta });
+  }));
 
 // ---------- Consultas públicas (app móvil y web) ----------
 

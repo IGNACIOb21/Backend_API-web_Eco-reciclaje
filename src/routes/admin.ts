@@ -15,11 +15,29 @@ import * as canjes from '../services/canjes-admin.service.js';
 import * as alertas from '../services/alertas-admin.service.js';
 import { asignarAlertaSchema, editarAlertaSchema, filtrosAlertasSchema, filtrosReportesSchema, notaAlertaSchema,
   type FiltrosAlertas, type FiltrosReportes } from '../validators/alertas.js';
+import * as moderacion from '../services/moderacion.service.js';
+import { filtrosModeracionSchema, ocultarComentarioSchema, type FiltrosModeracion } from '../validators/moderacion.js';
 import { manejar } from './puntos.js';
 
 /** Rutas del panel de administración (carpeta admin/). Todas exigen sesión de administrador. */
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRol(...ROLES_ADMIN));
+
+adminRouter.get('/moderacion', validarQuery(filtrosModeracionSchema),
+  manejar(async (_req, res) => res.json(await moderacion.listarModeracion(res.locals.consulta as FiltrosModeracion))));
+adminRouter.post('/moderacion/:id/mantener', validarId(idSchema),
+  manejar(async (req, res) => {
+    const comentario = await moderacion.moderarComentario(res.locals.id as number, 'mantener', req.auth!.usuarioId);
+    if (!comentario) throw noEncontrado('Calificación no encontrada');
+    res.json({ datos: comentario });
+  }));
+adminRouter.post('/moderacion/:id/ocultar', validarId(idSchema), validarBody(ocultarComentarioSchema),
+  manejar(async (req, res) => {
+    const comentario = await moderacion.moderarComentario(res.locals.id as number,
+      'ocultar', req.auth!.usuarioId, req.body.motivo);
+    if (!comentario) throw noEncontrado('Calificación no encontrada');
+    res.json({ datos: comentario });
+  }));
 
 adminRouter.get('/reportes', validarQuery(filtrosReportesSchema),
   manejar(async (_req, res) => res.json(await alertas.listarReportes(res.locals.consulta as FiltrosReportes))));

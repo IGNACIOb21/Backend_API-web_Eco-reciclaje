@@ -64,6 +64,7 @@ Con `DATABASE_URL=postgres://postgres:postgres@localhost:5432/rebin` y `DB_SSL=f
 | `0006_puntos_qr.sql` | Siempre | Compatibilidad de desarrollo: horario/contacto, QR y auditoría. La base oficial ya tiene esas estructuras desde F1-04/F1-05 |
 | `0007_beneficios_vigencia.sql` | Siempre | Crea el catálogo de beneficios en desarrollo si falta; añade URL de imagen, fechas y restricciones. La app requiere además el SQL oficial `17_beneficios_vigencia.sql` |
 | `0008_alertas_mantenimiento.sql` | Si existen reportes y tickets | F3-10: responsable y estado previo del punto para alertas; índice único de ticket por reporte. En la base nueva mínima se omite hasta instalar el esquema oficial. En la base oficial usar también `18_alertas_mantenimiento.sql` |
+| `0009_moderacion.sql` | Si existen calificaciones | F3-11: tabla e índice de alertas únicas por comentario/usuario. En la base oficial aplicar también `19_moderacion_calificaciones.sql` para añadir el id en el RPC de la app |
 
 Si la tabla `usuario` ya existe (el Supabase del equipo), `0001` y `0002` se saltan. Las otras solo **agregan** lo que falta: no borran ni cambian datos existentes.
 
@@ -285,3 +286,27 @@ Verificación: `npx vitest run tests/alertas-rutas.test.ts` y
 La segunda orden ejecuta también los casos F3-10 en un esquema aislado de una
 instancia PostgreSQL temporal. Faltan la integración con F4-10, fotos firmadas,
 permisos por entidad y una prueba de punta a punta con la base oficial.
+
+## Avance local F3-11: moderación de calificaciones
+
+| Método | Ruta | Uso |
+|---|---|---|
+| GET | `/admin/moderacion?estado=pendiente&pagina=1&por_pagina=20` | Lista comentarios paginados, pendientes con más alertas primero; `conteos` incluye pendientes/mantenidos/ocultos |
+| POST | `/admin/moderacion/:id/mantener` | Mantiene un comentario pendiente y registra actor y fecha |
+| POST | `/admin/moderacion/:id/ocultar` | `{ "motivo": "..." }` obligatorio (hasta 50 caracteres), registra actor y fecha |
+| POST | `/calificaciones/:id/alertar` | Usuario autenticado envía `{ "motivo": "..." }` (hasta 500 caracteres), una sola alerta por usuario/comentario |
+
+El endpoint de alertas rechaza la propia calificación y las opiniones ocultas.
+Las acciones de moderación solo aceptan comentarios pendientes; bloquean la
+fila, auditan dentro de la misma transacción y no borran las calificaciones.
+Los conteos excluyen calificaciones sin comentario. En el SQL oficial
+`19_moderacion_calificaciones.sql`, `app_opiniones_punto` incorpora `id` a cada
+opinión y conserva el filtro que omite las ocultas. La tabla nueva tiene RLS
+activado y no concede acceso directo a `anon` ni `authenticated`; las alertas
+de esta API usan su propio JWT, **no** el token de Supabase de la app.
+
+Pruebas: `npx vitest run tests/moderacion-rutas.test.ts` y el script aislado
+anterior, que incluye PostgreSQL y la prueba SQL oficial en un esquema temporal.
+**Pendiente:** conectar el cliente de la app a un mecanismo autorizado para
+alertar opiniones, integrar F4-10 y F2-05, y validar en el entorno acordado.
+No se aplicaron migraciones en la base compartida.
