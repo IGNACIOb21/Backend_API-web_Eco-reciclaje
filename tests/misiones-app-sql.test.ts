@@ -1,0 +1,152 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+const url = process.env.CANJES_DATABASE_URL_TEST;
+const oficial = process.env.F309_SQL_OFICIAL;
+const esquema = `misiones_app_${randomUUID().replaceAll('-', '')}`;
+let admin: pg.Pool;
+let pool: pg.Pool;
+
+describe.skipIf(!url || !oficial)('F3-13: SQL de misiones de la app en base aislada', () => {
+  beforeAll(async () => {
+    admin = new pg.Pool({ connectionString: url!, ssl: false });
+    await admin.query(`CREATE SCHEMA ${esquema};
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+          CREATE ROLE authenticated;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+          CREATE ROLE anon;
+        END IF;
+      END $$`);
+    const prueba = new URL(url!);
+    prueba.searchParams.set('options', `-c search_path=${esquema}`);
+    pool = new pg.Pool({ connectionString: prueba.toString(), ssl: false });
+    await pool.query(`CREATE TABLE usuario (usuario_id integer PRIMARY KEY);
+      CREATE TABLE mision (
+        mision_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        codigo text NOT NULL, titulo text NOT NULL, detalle text,
+        metrica text NOT NULL, meta integer NOT NULL, puntos integer NOT NULL,
+        bonus integer NOT NULL, activa boolean NOT NULL);
+      CREATE TABLE reciclaje (
+        usuario_id integer, categoria_residuo_id integer,
+        punto_reciclaje_id integer, estado_validacion text, fecha_reciclaje timestamptz);
+      CREATE TABLE reporte_punto (usuario_id integer, fecha_reporte timestamptz);
+      CREATE TABLE sugerencia_punto (usuario_id integer, fecha_sugerencia timestamptz);
+      CREATE TABLE calificacion_punto (usuario_id integer, fecha_calificacion timestamptz);
+      CREATE TYPE tipo_movimiento_enum AS ENUM ('reciclaje_personal');
+      CREATE TABLE movimiento_punto (
+        usuario_id integer, tipo_movimiento tipo_movimiento_enum,
+        cantidad_puntos integer NOT NULL CHECK (cantidad_puntos <> 0),
+        id_referencia integer);
+      CREATE FUNCTION app_usuario_id() RETURNS integer LANGUAGE sql STABLE AS $$
+        SELECT nullif(current_setting('app.test_usuario', true), '')::integer $$;
+      INSERT INTO usuario VALUES (1), (2);`);
+    for (const archivo of ['22_tipo_recompensa_mision.sql', '23_misiones_app.sql']) {
+      const sql = (await readFile(path.join(oficial!, archivo), 'utf8'))
+        .replaceAll('public.', `${esquema}.`);
+      await pool.query(sql);
+    }
+    await admin.query(`GRANT USAGE ON SCHEMA ${esquema} TO authenticated`);
+  });
+  afterAll(async () => {
+    await pool?.end();
+    if (admin) {
+      await admin.query(`DROP SCHEMA ${esquema} CASCADE`);
+      await admin.end();
+    }
+  });
+  beforeEach(async () => {
+    await pool.query(`TRUNCATE movimiento_punto, mision_reclamo, mision, reciclaje,
+      reporte_punto, sugerencia_punto, calificacion_punto RESTART IDENTITY CASCADE`);
+  });
+
+  it('misión nueva del panel aparece en la app y el progreso cuenta solo aprobados de la semana', async () => {
+    await pool.query(`INSERT INTO mision(codigo,titulo,detalle,metrica,meta,puntos,bonus,activa)
+      VALUES ('depositar_2','Deposita dos veces','Dos depósitos','depositos',2,20,5,true),
+      ('oculta','No ver',null,'depositos',1,5,0,false)`);
+    await pool.query(`INSERT INTO reciclaje
+      (usuario_id,categoria_residuo_id,punto_reciclaje_id,estado_validacion,fecha_reciclaje)
+      VALUES (1,1,3,'aprobado',now()), (1,1,3,'en_revision',now()),
+        (2,1,3,'aprobado',now()), (1,1,3,'aprobado',now()-interval '9 days')`);
+    const c = await pool.connect();
+    try {
+      await c.query(`SET app.test_usuario = '1'`);
+      const inicial = (await c.query(`SELECT ${esquema}.app_misiones_semana() AS datos`)).rows[0].datos;
+      expect(inicial).toMatchObject([{
+        codigo: 'depositar_2', progreso: 1, meta: 2, puntos: 25,
+        bonus: true, reclamada: false,
+      }]);
+      await expect(c.query(`SELECT ${esquema}.app_reclamar_mision(1)`))
+        .rejects.toMatchObject({ message: 'mision_no_alcanzada' });
+      await c.query(`INSERT INTO reciclaje
+        (usuario_id,categoria_residuo_id,punto_reciclaje_id,estado_validacion,fecha_reciclaje)
+        VALUES (1,2,3,'aprobado',now())`);
+      expect((await c.query(`SELECT ${esquema}.app_reclamar_mision(1) AS datos`)).rows[0].datos)
+        .toEqual({ puntos: 25 });
+      await expect(c.query(`SELECT ${esquema}.app_reclamar_mision(1)`))
+        .rejects.toMatchObject({ message: 'mision_ya_reclamada' });
+      expect((await c.query(`SELECT ${esquema}.app_misiones_semana() AS datos`)).rows[0]
+        .datos[0].reclamada).toBe(true);
+      expect((await c.query('SELECT * FROM movimiento_punto')).rows)
+        .toMatchObject([{ usuario_id: 1, cantidad_puntos: 25, id_referencia: 1 }]);
+    } finally {
+      await c.query('RESET app.test_usuario');
+      c.release();
+    }
+  });
+  it('dos reclamaciones concurrentes pagan una sola vez', async () => {
+    await pool.query(`INSERT INTO mision(codigo,titulo,metrica,meta,puntos,bonus,activa)
+      VALUES ('reportar_1','Reporta','reportes',1,10,0,true);
+      INSERT INTO reporte_punto(usuario_id,fecha_reporte) VALUES (1,now())`);
+    const clientes = await Promise.all([pool.connect(), pool.connect()]);
+    try {
+      await Promise.all(clientes.map((c) => c.query(`SET app.test_usuario = '1'`)));
+      const resultados = await Promise.allSettled(
+        clientes.map((c) => c.query(`SELECT ${esquema}.app_reclamar_mision(1)`)));
+      expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(resultados.filter((r) => r.status === 'rejected')).toHaveLength(1);
+      expect((await pool.query('SELECT * FROM movimiento_punto')).rows).toHaveLength(1);
+      expect((await pool.query('SELECT * FROM mision_reclamo')).rows).toHaveLength(1);
+    } finally {
+      await Promise.all(clientes.map((c) => c.query('RESET app.test_usuario')));
+      clientes.forEach((c) => c.release());
+    }
+  });
+  it('sin sesión no revela misiones ni permite reclamar', async () => {
+    await expect(pool.query(`SELECT ${esquema}.app_misiones_semana()`))
+      .rejects.toMatchObject({ message: 'sesion_requerida' });
+  });
+  it('rol authenticated usa las funciones sin acceso directo a reclamos ni progreso interno', async () => {
+    await pool.query(`INSERT INTO mision(codigo,titulo,metrica,meta,puntos,bonus,activa)
+      VALUES ('calificar_1','Califica','calificaciones',1,3,0,true);
+      INSERT INTO calificacion_punto(usuario_id,fecha_calificacion) VALUES (1,now())`);
+    const c = await pool.connect();
+    try {
+      await c.query(`SET app.test_usuario = '1'`);
+      await c.query('SET ROLE authenticated');
+      expect((await c.query(`SELECT ${esquema}.app_misiones_semana() AS datos`)).rows[0].datos)
+        .toMatchObject([{ codigo: 'calificar_1', progreso: 1 }]);
+      await expect(c.query(`SELECT * FROM ${esquema}.mision_reclamo`))
+        .rejects.toMatchObject({ code: '42501' });
+      await expect(c.query(`SELECT ${esquema}._progreso_mision_semana(1,'calificaciones',now(),now())`))
+        .rejects.toMatchObject({ code: '42501' });
+      expect((await c.query(`SELECT ${esquema}.app_reclamar_mision(1) AS datos`)).rows[0].datos)
+        .toEqual({ puntos: 3 });
+    } finally {
+      await c.query('RESET ROLE');
+      await c.query('RESET app.test_usuario');
+      c.release();
+    }
+  });
+  it('prueba estructural oficial con rollback', async () => {
+    const sql = (await readFile(path.join(oficial!, 'pruebas/prueba_misiones_app.sql'), 'utf8'))
+      .replaceAll('public.', `${esquema}.`);
+    const c = await pool.connect();
+    try { await c.query(sql); }
+    finally { await c.query('ROLLBACK'); c.release(); }
+  });
+});
