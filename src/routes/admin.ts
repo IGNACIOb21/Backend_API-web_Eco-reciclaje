@@ -27,11 +27,50 @@ import { codigoLogroSchema, editarFamiliaLogroSchema, editarMisionSchema, editar
 import * as eventos from '../services/eventos-admin.service.js';
 import { editarEventoSchema, filtrosEventosSchema, nuevoEventoSchema,
   type FiltrosEventos } from '../validators/eventos.js';
+import * as servicios from '../services/servicios-admin.service.js';
+import { editarServicioSchema, filtrosServiciosSchema, nuevoServicioSchema,
+  rechazoServicioSchema, type FiltrosServicios } from '../validators/servicios.js';
 import { manejar } from './puntos.js';
 
 /** Rutas del panel de administración (carpeta admin/). Todas exigen sesión de administrador. */
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRol(...ROLES_ADMIN));
+
+adminRouter.use('/servicios', requireRol('super_admin'));
+adminRouter.get('/servicios', validarQuery(filtrosServiciosSchema),
+  manejar(async (_req, res) => res.json(
+    await servicios.listarServicios(res.locals.consulta as FiltrosServicios))));
+adminRouter.get('/servicios/:id', validarId(idSchema),
+  manejar(async (_req, res) => {
+    const resultado = await servicios.detalleServicio(res.locals.id as number);
+    if (!resultado) throw noEncontrado('Servicio no encontrado');
+    res.json({ datos: resultado });
+  }));
+adminRouter.post('/servicios', validarBody(nuevoServicioSchema),
+  manejar(async (req, res) => res.status(201).json({
+    datos: await servicios.crearServicio(req.body, req.auth!.usuarioId),
+  })));
+adminRouter.patch('/servicios/:id', validarId(idSchema), validarBody(editarServicioSchema),
+  manejar(async (req, res) => {
+    const resultado = await servicios.editarServicio(res.locals.id as number, req.body, req.auth!.usuarioId);
+    if (!resultado) throw noEncontrado('Servicio no encontrado');
+    res.json({ datos: resultado });
+  }));
+for (const accion of ['aprobar', 'desactivar', 'reactivar'] as const) {
+  adminRouter.post(`/servicios/:id/${accion}`, validarId(idSchema),
+    manejar(async (req, res) => {
+      const resultado = await servicios.cambiarEstado(res.locals.id as number, accion, req.auth!.usuarioId);
+      if (!resultado) throw noEncontrado('Servicio no encontrado');
+      res.json({ datos: resultado });
+    }));
+}
+adminRouter.post('/servicios/:id/rechazar', validarId(idSchema), validarBody(rechazoServicioSchema),
+  manejar(async (req, res) => {
+    const resultado = await servicios.cambiarEstado(res.locals.id as number, 'rechazar',
+      req.auth!.usuarioId, req.body.motivo);
+    if (!resultado) throw noEncontrado('Servicio no encontrado');
+    res.json({ datos: resultado });
+  }));
 
 // Hasta F2-05 no hay aislamiento seguro de eventos por entidad.
 adminRouter.use('/eventos', requireRol('super_admin'));
