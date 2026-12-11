@@ -32,7 +32,7 @@ try {
     if (-not $env:F309_SQL_OFICIAL -and (Test-Path (Join-Path $sqlHermano '17_beneficios_vigencia.sql'))) {
         $env:F309_SQL_OFICIAL = (Resolve-Path $sqlHermano).Path
     }
-    & npx.cmd vitest run tests/canjes-admin.test.ts tests/canjes-admin-consultas.test.ts tests/canjes-transacciones.test.ts tests/alertas-transacciones.test.ts tests/moderacion-transacciones.test.ts tests/sugerencias-transacciones.test.ts
+    & npx.cmd vitest run tests/canjes-admin.test.ts tests/canjes-admin-consultas.test.ts tests/canjes-transacciones.test.ts tests/alertas-transacciones.test.ts tests/moderacion-transacciones.test.ts tests/sugerencias-transacciones.test.ts tests/gamificacion-transacciones.test.ts
     $codigo = $LASTEXITCODE
 } finally {
     $env:CANJES_DATABASE_URL_TEST = $urlAnterior
