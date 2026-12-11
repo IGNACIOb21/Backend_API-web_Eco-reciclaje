@@ -13,15 +13,13 @@ let pool: pg.Pool;
 describe.skipIf(!url || !oficial)('F3-13: SQL de misiones de la app en base aislada', () => {
   beforeAll(async () => {
     admin = new pg.Pool({ connectionString: url!, ssl: false });
-    await admin.query(`CREATE SCHEMA ${esquema};
-      DO $$ BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-          CREATE ROLE authenticated;
-        END IF;
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-          CREATE ROLE anon;
-        END IF;
-      END $$`);
+    await admin.query(`CREATE SCHEMA ${esquema}`);
+    for (const rol of ['anon', 'authenticated']) {
+      try { await admin.query(`CREATE ROLE ${rol}`); }
+      catch (error) {
+        if ((error as { code?: string }).code !== '42710') throw error;
+      }
+    }
     const prueba = new URL(url!);
     prueba.searchParams.set('options', `-c search_path=${esquema}`);
     pool = new pg.Pool({ connectionString: prueba.toString(), ssl: false });

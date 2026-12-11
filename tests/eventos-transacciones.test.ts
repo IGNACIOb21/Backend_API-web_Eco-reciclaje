@@ -21,6 +21,12 @@ describe.skipIf(!url)('F3-16: eventos en PostgreSQL temporal', () => {
   beforeAll(async () => {
     admin = new pg.Pool({ connectionString: url!, ssl: false });
     await admin.query(`CREATE SCHEMA ${esquema}`);
+    for (const rol of ['anon', 'authenticated']) {
+      try { await admin.query(`CREATE ROLE ${rol}`); }
+      catch (error) {
+        if ((error as { code?: string }).code !== '42710') throw error;
+      }
+    }
     const prueba = new URL(url!);
     prueba.searchParams.set('options', `-c search_path=${esquema}`);
     process.env.DATABASE_URL = prueba.toString();
@@ -36,11 +42,16 @@ describe.skipIf(!url)('F3-16: eventos en PostgreSQL temporal', () => {
     const sql = await readFile(new URL('../db/migrations/0013_eventos.sql', import.meta.url), 'utf8');
     await pool.query(sql);
     await pool.query(sql);
+    const aforo = await readFile(new URL('../db/migrations/0016_eventos_aforo.sql', import.meta.url), 'utf8');
+    await pool.query(aforo);
+    await pool.query(aforo);
     if (sqlOficial) {
-      const oficial = (await readFile(path.join(sqlOficial, '21_eventos_cupos.sql'), 'utf8'))
-        .replaceAll('public.', `${esquema}.`);
-      await pool.query(oficial);
-      await pool.query(oficial);
+      for (const archivo of ['21_eventos_cupos.sql', '25_eventos_aforo.sql']) {
+        const oficial = (await readFile(path.join(sqlOficial, archivo), 'utf8'))
+          .replaceAll('public.', `${esquema}.`);
+        await pool.query(oficial);
+        await pool.query(oficial);
+      }
     }
   });
   afterAll(async () => {
@@ -91,11 +102,43 @@ describe.skipIf(!url)('F3-16: eventos en PostgreSQL temporal', () => {
     expect(await servicio.eliminarEvento(creado.evento_reciclaje_id, 1))
       .toMatchObject({ evento_reciclaje_id: creado.evento_reciclaje_id });
   });
+  it('dos inscripciones simultáneas para el último cupo nunca sobrepasan el límite', async () => {
+    const e = await servicio.crearEvento({ ...datos, cupos: 1 }, 1);
+    const resultados = await Promise.allSettled([1, 2].map((usuario) => pool.query(
+      `INSERT INTO evento_usuario(evento_reciclaje_id,usuario_id) VALUES ($1,$2)`,
+      [e.evento_reciclaje_id, usuario],
+    )));
+    expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(resultados.filter((r) => r.status === 'rejected')).toHaveLength(1);
+    expect((await pool.query('SELECT count(*)::int AS total FROM evento_usuario')).rows[0].total).toBe(1);
+  });
+  it('la base prohíbe reducir cupos bajo inscritos aun sin pasar por la API', async () => {
+    const e = await servicio.crearEvento({ ...datos, cupos: 3 }, 1);
+    await pool.query('INSERT INTO evento_usuario VALUES ($1,1,now()), ($1,2,now())',
+      [e.evento_reciclaje_id]);
+    await expect(pool.query('UPDATE evento_reciclaje SET cupos = 1 WHERE evento_reciclaje_id = $1',
+      [e.evento_reciclaje_id])).rejects.toMatchObject({ message: 'cupos_menores_a_inscritos' });
+    expect((await pool.query('SELECT cupos FROM evento_reciclaje')).rows[0].cupos).toBe(3);
+  });
+  it('no permite mover una inscripción a otro evento ya lleno', async () => {
+    const lleno = await servicio.crearEvento({ ...datos, cupos: 1 }, 1);
+    const origen = await servicio.crearEvento({ ...datos, nombre_evento: 'Otro', cupos: 2 }, 1);
+    await pool.query(`INSERT INTO evento_usuario(evento_reciclaje_id, usuario_id)
+      VALUES ($1,1), ($2,2)`, [lleno.evento_reciclaje_id, origen.evento_reciclaje_id]);
+    await expect(pool.query(`UPDATE evento_usuario SET evento_reciclaje_id = $1
+      WHERE evento_reciclaje_id = $2 AND usuario_id = 2`,
+    [lleno.evento_reciclaje_id, origen.evento_reciclaje_id]))
+      .rejects.toMatchObject({ message: 'evento_sin_cupos' });
+  });
   it.skipIf(!sqlOficial)('valida SQL oficial en esquema aislado', async () => {
-    const sql = (await readFile(path.join(sqlOficial!, 'pruebas/prueba_eventos_cupos.sql'), 'utf8'))
-      .replaceAll('public.', `${esquema}.`);
     const c = await pool.connect();
-    try { await c.query(sql); }
+    try {
+      for (const archivo of ['prueba_eventos_cupos.sql', 'prueba_eventos_aforo.sql']) {
+        const sql = (await readFile(path.join(sqlOficial!, 'pruebas', archivo), 'utf8'))
+          .replaceAll('public.', `${esquema}.`);
+        await c.query(sql);
+      }
+    }
     finally { await c.query('ROLLBACK'); c.release(); }
   });
 });
