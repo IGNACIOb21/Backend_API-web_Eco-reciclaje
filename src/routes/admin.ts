@@ -24,11 +24,41 @@ import * as gamificacion from '../services/gamificacion-admin.service.js';
 import { codigoLogroSchema, editarFamiliaLogroSchema, editarMisionSchema, editarNivelLogroSchema,
   familiaLogroSchema, filtrosMetasSchema, metaComunaSchema, misionSchema,
   nivelLogroSchema } from '../validators/gamificacion.js';
+import * as eventos from '../services/eventos-admin.service.js';
+import { editarEventoSchema, filtrosEventosSchema, nuevoEventoSchema,
+  type FiltrosEventos } from '../validators/eventos.js';
 import { manejar } from './puntos.js';
 
 /** Rutas del panel de administración (carpeta admin/). Todas exigen sesión de administrador. */
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRol(...ROLES_ADMIN));
+
+// Hasta F2-05 no hay aislamiento seguro de eventos por entidad.
+adminRouter.use('/eventos', requireRol('super_admin'));
+adminRouter.get('/eventos', validarQuery(filtrosEventosSchema),
+  manejar(async (_req, res) => res.json(await eventos.listarEventos(res.locals.consulta as FiltrosEventos))));
+adminRouter.get('/eventos/:id', validarId(idSchema),
+  manejar(async (_req, res) => {
+    const resultado = await eventos.detalleEvento(res.locals.id as number);
+    if (!resultado) throw noEncontrado('Evento no encontrado');
+    res.json({ datos: resultado });
+  }));
+adminRouter.post('/eventos', validarBody(nuevoEventoSchema),
+  manejar(async (req, res) => res.status(201).json({
+    datos: await eventos.crearEvento(req.body, req.auth!.usuarioId),
+  })));
+adminRouter.patch('/eventos/:id', validarId(idSchema), validarBody(editarEventoSchema),
+  manejar(async (req, res) => {
+    const resultado = await eventos.editarEvento(res.locals.id as number, req.body, req.auth!.usuarioId);
+    if (!resultado) throw noEncontrado('Evento no encontrado');
+    res.json({ datos: resultado });
+  }));
+adminRouter.delete('/eventos/:id', validarId(idSchema),
+  manejar(async (req, res) => {
+    const resultado = await eventos.eliminarEvento(res.locals.id as number, req.auth!.usuarioId);
+    if (!resultado) throw noEncontrado('Evento no encontrado');
+    res.json({ datos: resultado });
+  }));
 
 // Alcance provisional hasta F2-05: configuración global exclusiva de plataforma.
 adminRouter.use('/gamificacion', requireRol('super_admin'));
