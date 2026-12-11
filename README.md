@@ -70,6 +70,7 @@ Con `DATABASE_URL=postgres://postgres:postgres@localhost:5432/rebin` y `DB_SSL=f
 | `0012_gamificacion.sql` | En bases mínimas de desarrollo | F3-13: crea `mision`, `meta_comuna` y `logro` si faltan; el esquema oficial ya las contiene desde `12_tablas_panel.sql` y `06_logros.sql` |
 | `0013_eventos.sql` | En bases mínimas de desarrollo | F3-16: crea eventos e inscripciones si faltan; añade lugar y cupos. En la base oficial aplicar `21_eventos_cupos.sql` |
 | `0014_servicios.sql` | En bases mínimas de desarrollo | F3-19: crea la tabla de servicios si falta; el esquema oficial ya la contiene |
+| `0015_config_gamificacion.sql` | En bases mínimas de desarrollo | F3-13: ajustes tipados de misiones. En la base oficial aplicar `24_config_gamificacion.sql` después de 22 y 23 |
 
 Si la tabla `usuario` ya existe (el Supabase del equipo), `0001` y `0002` se saltan. Las otras solo **agregan** lo que falta: no borran ni cambian datos existentes.
 
@@ -373,6 +374,14 @@ incluido el rol `authenticated`, pago concurrente y la prueba SQL oficial
 con `ROLLBACK`. **No desplegado**: antes de activarlo hay que comprobar que
 los escaneos y depósitos de F2 se registran como reciclajes sin/con punto,
 respectivamente, y probar con la app conectada al entorno acordado.
+
+La rama `tarea/f3-13-ajustes` agrega
+`GET /admin/gamificacion/config` y `PATCH /admin/gamificacion/config/:clave`
+para `max_misiones_semana` (entero 1–50) y
+`bonus_misiones_habilitado` (booleano). Solo `super_admin` puede cambiar
+los ajustes y cada escritura queda auditada. El SQL oficial
+`24_config_gamificacion.sql` aplica esos valores a la lista semanal y al
+reclamo; no se desplegó en la base compartida.
 
 ## Avance parcial F3-16: eventos de reciclaje
 

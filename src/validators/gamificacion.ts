@@ -61,3 +61,11 @@ export type FamiliaLogro = z.infer<typeof familiaLogroSchema>;
 export type FamiliaEditada = z.infer<typeof editarFamiliaLogroSchema>;
 export type NivelLogro = z.infer<typeof nivelLogroSchema>;
 export type NivelEditado = z.infer<typeof editarNivelLogroSchema>;
+
+export const claveConfigSchema = z.enum(['max_misiones_semana', 'bonus_misiones_habilitado']);
+export const maxMisionesSchema = z.object({
+  valor: z.number().int().min(1).max(50),
+}).strict();
+export const bonusMisionesSchema = z.object({
+  valor: z.boolean(),
+}).strict();

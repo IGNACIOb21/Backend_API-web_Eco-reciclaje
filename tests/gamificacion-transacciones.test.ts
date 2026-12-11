@@ -30,6 +30,9 @@ describe.skipIf(!url)('F3-13: misiones y metas aisladas', () => {
     const sql = await readFile(new URL('../db/migrations/0012_gamificacion.sql', import.meta.url), 'utf8');
     await pool.query(sql);
     await pool.query(sql);
+    const ajustes = await readFile(new URL('../db/migrations/0015_config_gamificacion.sql', import.meta.url), 'utf8');
+    await pool.query(ajustes);
+    await pool.query(ajustes);
   });
   afterAll(async () => {
     await pool?.end();
@@ -40,6 +43,8 @@ describe.skipIf(!url)('F3-13: misiones y metas aisladas', () => {
   });
   beforeEach(async () => {
     await pool.query('TRUNCATE mision, meta_comuna, logro, auditoria RESTART IDENTITY');
+    await pool.query(`UPDATE config_gamificacion SET valor = CASE clave
+      WHEN 'max_misiones_semana' THEN '10'::jsonb ELSE 'true'::jsonb END`);
   });
 
   it('crea, lista y edita una misión con auditoría', async () => {
@@ -106,5 +111,19 @@ describe.skipIf(!url)('F3-13: misiones y metas aisladas', () => {
     expect(await servicio.editarNivel('racha', niveles[1].logro_id,
       { umbral_logro: 2, puntos_recompensa: 11 }, 1))
       .toMatchObject({ umbral_logro: 2, puntos_recompensa: 11 });
+  });
+  it('lee y modifica ajustes auditados sin afectar los otros valores', async () => {
+    expect(await servicio.listarConfig()).toMatchObject([
+      { clave: 'bonus_misiones_habilitado', valor: true },
+      { clave: 'max_misiones_semana', valor: 10 },
+    ]);
+    expect(await servicio.cambiarConfig('max_misiones_semana', 5, 1))
+      .toMatchObject({ clave: 'max_misiones_semana', valor: 5 });
+    expect(await servicio.cambiarConfig('bonus_misiones_habilitado', false, 1))
+      .toMatchObject({ valor: false });
+    expect((await pool.query(`SELECT accion, tabla FROM auditoria WHERE tabla = 'config_gamificacion'`))
+      .rows).toHaveLength(2);
+    expect((await pool.query(`SELECT valor FROM config_gamificacion
+      WHERE clave = 'max_misiones_semana'`)).rows[0].valor).toBe(5);
   });
 });

@@ -21,8 +21,9 @@ import * as sugerencias from '../services/sugerencias-admin.service.js';
 import { aprobarSugerenciaSchema, filtrosSugerenciasSchema, rechazarSugerenciaSchema,
   type FiltrosSugerencias } from '../validators/sugerencias.js';
 import * as gamificacion from '../services/gamificacion-admin.service.js';
-import { codigoLogroSchema, editarFamiliaLogroSchema, editarMisionSchema, editarNivelLogroSchema,
-  familiaLogroSchema, filtrosMetasSchema, metaComunaSchema, misionSchema,
+import { bonusMisionesSchema, claveConfigSchema, codigoLogroSchema,
+  editarFamiliaLogroSchema, editarMisionSchema, editarNivelLogroSchema,
+  familiaLogroSchema, filtrosMetasSchema, maxMisionesSchema, metaComunaSchema, misionSchema,
   nivelLogroSchema } from '../validators/gamificacion.js';
 import * as eventos from '../services/eventos-admin.service.js';
 import { editarEventoSchema, filtrosEventosSchema, nuevoEventoSchema,
@@ -101,6 +102,19 @@ adminRouter.delete('/eventos/:id', validarId(idSchema),
 
 // Alcance provisional hasta F2-05: configuración global exclusiva de plataforma.
 adminRouter.use('/gamificacion', requireRol('super_admin'));
+adminRouter.get('/gamificacion/config',
+  manejar(async (_req, res) => res.json({ datos: await gamificacion.listarConfig() })));
+adminRouter.patch('/gamificacion/config/:clave',
+  manejar(async (req, res) => {
+    const clave = claveConfigSchema.safeParse(req.params.clave);
+    if (!clave.success) throw new ErrorApi(422, 'DATOS_INVALIDOS', 'Ajuste desconocido');
+    const esquema = clave.data === 'max_misiones_semana' ? maxMisionesSchema : bonusMisionesSchema;
+    const cuerpo = esquema.safeParse(req.body);
+    if (!cuerpo.success) throw new ErrorApi(422, 'DATOS_INVALIDOS', 'Valor de ajuste inválido');
+    const resultado = await gamificacion.cambiarConfig(clave.data, cuerpo.data.valor, req.auth!.usuarioId);
+    if (!resultado) throw noEncontrado('Ajuste no instalado');
+    res.json({ datos: resultado });
+  }));
 function codigoFamilia(valor: string | undefined) {
   const codigo = codigoLogroSchema.safeParse(valor);
   if (!codigo.success) throw new ErrorApi(422, 'DATOS_INVALIDOS', 'Código de familia inválido');

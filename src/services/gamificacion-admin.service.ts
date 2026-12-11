@@ -187,3 +187,30 @@ export async function editarNivel(codigo: string, id: number, datos: NivelEditad
     return r.rows[0];
   });
 }
+
+export async function listarConfig() {
+  const r = await pool.query(`SELECT clave, valor, actualizado_en
+    FROM config_gamificacion ORDER BY clave`);
+  return r.rows;
+}
+
+export async function cambiarConfig(
+  clave: 'max_misiones_semana' | 'bonus_misiones_habilitado',
+  valor: number | boolean, actor: number,
+) {
+  return transaccion(async (c) => {
+    const anterior = await c.query(`SELECT clave, valor, actualizado_en
+      FROM config_gamificacion WHERE clave = $1 FOR UPDATE`, [clave]);
+    // La migración siembra ambas claves. Un esquema sin migrar falla antes
+    // que simular una configuración inexistente.
+    if (!anterior.rowCount) return null;
+    const r = await c.query(`UPDATE config_gamificacion
+      SET valor = $2::jsonb, actualizado_en = now()
+      WHERE clave = $1 RETURNING clave, valor, actualizado_en`,
+    [clave, JSON.stringify(valor)]);
+    await c.query(`INSERT INTO auditoria(usuario_id, accion, tabla, registro_id, antes, despues)
+      VALUES ($1, 'editar', 'config_gamificacion', $2, $3::jsonb, $4::jsonb)`,
+    [actor, clave, JSON.stringify(anterior.rows[0]), JSON.stringify(r.rows[0])]);
+    return r.rows[0];
+  });
+}
