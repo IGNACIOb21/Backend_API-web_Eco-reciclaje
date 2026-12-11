@@ -68,6 +68,7 @@ Con `DATABASE_URL=postgres://postgres:postgres@localhost:5432/rebin` y `DB_SSL=f
 | `0010_sugerencias_tipo.sql` | Siempre, en transacción separada | F4-07: añade `sugerencia_punto` al enum de notificaciones; en la base oficial aplicar también `20_notificacion_sugerencia.sql` fuera de una transacción |
 | `0011_sugerencias.sql` | Después de `0010` | Tablas e índice de desarrollo para sugerencias y notificaciones; el esquema oficial ya contiene las tablas |
 | `0012_gamificacion.sql` | En bases mínimas de desarrollo | F3-13: crea `mision`, `meta_comuna` y `logro` si faltan; el esquema oficial ya las contiene desde `12_tablas_panel.sql` y `06_logros.sql` |
+| `0013_eventos.sql` | En bases mínimas de desarrollo | F3-16: crea eventos e inscripciones si faltan; añade lugar y cupos. En la base oficial aplicar `21_eventos_cupos.sql` |
 
 Si la tabla `usuario` ya existe (el Supabase del equipo), `0001` y `0002` se saltan. Las otras solo **agregan** lo que falta: no borran ni cambian datos existentes.
 
@@ -362,3 +363,23 @@ y `scripts/probar-canjes-aislado.ps1` (PostgreSQL temporal).
 metas, conectar la app —su `app_misiones_semana()` actual devuelve una lista
 vacía—, y validar logros con el SQL oficial y permisos F2-05. No se alteró
 la base compartida.
+
+## Avance parcial F3-16: eventos de reciclaje
+
+`GET /admin/eventos` lista eventos paginados con número de inscritos;
+`GET /admin/eventos/:id` incluye la lista de usuarios inscritos. `POST`,
+`PATCH` y `DELETE` permiten gestionar nombre, entidad, punto opcional, lugar,
+descripción, fechas, cupos opcionales y puntos de bonificación. No se puede
+reducir el aforo por debajo del número de inscritos ni eliminar un evento
+con inscripciones; las operaciones dejan auditoría. Hasta F2-05 solo
+`super_admin` tiene acceso.
+
+Pruebas: `npx vitest run tests/eventos-rutas.test.ts` y el script de
+PostgreSQL temporal `scripts/probar-canjes-aislado.ps1`, que comprueba además
+el SQL oficial `21_eventos_cupos.sql` en un esquema independiente. Ni ese SQL
+ni las migraciones se aplicaron a la base compartida.
+
+**Pendiente:** conectar la inscripción de la app con una comprobación
+transaccional de cupos, validar que el evento creado aparezca en la app y
+definir permisos por entidad con F2-05. La ausencia de control de cupos
+en el flujo de inscripción de la app impide declarar F3-16 terminada.
