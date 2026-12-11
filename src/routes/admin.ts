@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requireRol } from '../middleware/auth.js';
 import { validarBody, validarId, validarQuery } from '../middleware/validar.js';
 import { ROLES_ADMIN } from '../lib/roles.js';
-import { noEncontrado } from '../lib/errors.js';
+import { ErrorApi, noEncontrado } from '../lib/errors.js';
 import * as catalogos from '../services/catalogos.service.js';
 import { editarCategoriaSchema, editarEntidadSchema, nuevaCategoriaSchema, nuevaEntidadSchema } from '../validators/catalogos.js';
 import * as puntos from '../services/puntos.service.js';
@@ -20,11 +20,77 @@ import { filtrosModeracionSchema, ocultarComentarioSchema, type FiltrosModeracio
 import * as sugerencias from '../services/sugerencias-admin.service.js';
 import { aprobarSugerenciaSchema, filtrosSugerenciasSchema, rechazarSugerenciaSchema,
   type FiltrosSugerencias } from '../validators/sugerencias.js';
+import * as gamificacion from '../services/gamificacion-admin.service.js';
+import { codigoLogroSchema, editarFamiliaLogroSchema, editarMisionSchema, editarNivelLogroSchema,
+  familiaLogroSchema, filtrosMetasSchema, metaComunaSchema, misionSchema,
+  nivelLogroSchema } from '../validators/gamificacion.js';
 import { manejar } from './puntos.js';
 
 /** Rutas del panel de administración (carpeta admin/). Todas exigen sesión de administrador. */
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRol(...ROLES_ADMIN));
+
+// Alcance provisional hasta F2-05: configuración global exclusiva de plataforma.
+adminRouter.use('/gamificacion', requireRol('super_admin'));
+function codigoFamilia(valor: string | undefined) {
+  const codigo = codigoLogroSchema.safeParse(valor);
+  if (!codigo.success) throw new ErrorApi(422, 'DATOS_INVALIDOS', 'Código de familia inválido');
+  return codigo.data;
+}
+adminRouter.get('/gamificacion/logros',
+  manejar(async (_req, res) => res.json({ datos: await gamificacion.listarFamilias() })));
+adminRouter.post('/gamificacion/logros', validarBody(familiaLogroSchema),
+  manejar(async (req, res) => res.status(201).json({
+    datos: await gamificacion.crearFamilia(req.body, req.auth!.usuarioId),
+  })));
+adminRouter.patch('/gamificacion/logros/:codigo', validarBody(editarFamiliaLogroSchema),
+  manejar(async (req, res) => {
+    const resultado = await gamificacion.editarFamilia(codigoFamilia(req.params.codigo),
+      req.body, req.auth!.usuarioId);
+    if (!resultado) throw noEncontrado('Familia no encontrada');
+    res.json({ datos: resultado });
+  }));
+adminRouter.post('/gamificacion/logros/:codigo/niveles', validarBody(nivelLogroSchema),
+  manejar(async (req, res) => {
+    const resultado = await gamificacion.crearNivel(codigoFamilia(req.params.codigo),
+      req.body, req.auth!.usuarioId);
+    if (!resultado) throw noEncontrado('Familia no encontrada');
+    res.status(201).json({ datos: resultado });
+  }));
+adminRouter.patch('/gamificacion/logros/:codigo/niveles/:id',
+  validarId(idSchema), validarBody(editarNivelLogroSchema),
+  manejar(async (req, res) => {
+    const resultado = await gamificacion.editarNivel(codigoFamilia(req.params.codigo),
+      res.locals.id as number, req.body, req.auth!.usuarioId);
+    if (!resultado) throw noEncontrado('Nivel no encontrado en la familia');
+    res.json({ datos: resultado });
+  }));
+adminRouter.get('/gamificacion/misiones',
+  manejar(async (_req, res) => res.json({ datos: await gamificacion.listarMisiones() })));
+adminRouter.post('/gamificacion/misiones', validarBody(misionSchema),
+  manejar(async (req, res) => res.status(201).json({
+    datos: await gamificacion.crearMision(req.body, req.auth!.usuarioId),
+  })));
+adminRouter.patch('/gamificacion/misiones/:id', validarId(idSchema), validarBody(editarMisionSchema),
+  manejar(async (req, res) => {
+    const resultado = await gamificacion.editarMision(res.locals.id as number, req.body, req.auth!.usuarioId);
+    if (!resultado) throw noEncontrado('Misión no encontrada');
+    res.json({ datos: resultado });
+  }));
+adminRouter.get('/gamificacion/metas', validarQuery(filtrosMetasSchema),
+  manejar(async (_req, res) => res.json({
+    datos: await gamificacion.listarMetas((res.locals.consulta as { mes?: string }).mes),
+  })));
+adminRouter.post('/gamificacion/metas', validarBody(metaComunaSchema),
+  manejar(async (req, res) => res.status(201).json({
+    datos: await gamificacion.guardarMeta(req.body, req.auth!.usuarioId),
+  })));
+adminRouter.patch('/gamificacion/metas', validarBody(metaComunaSchema),
+  manejar(async (req, res) => {
+    const resultado = await gamificacion.guardarMeta(req.body, req.auth!.usuarioId, true);
+    if (!resultado) throw noEncontrado('Meta comunal no encontrada');
+    res.json({ datos: resultado });
+  }));
 
 // La bandeja F4-07 pertenece a administración de plataforma, no a entidades.
 adminRouter.use('/sugerencias', requireRol('super_admin'));

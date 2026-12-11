@@ -67,6 +67,7 @@ Con `DATABASE_URL=postgres://postgres:postgres@localhost:5432/rebin` y `DB_SSL=f
 | `0009_moderacion.sql` | Si existen calificaciones | F3-11: tabla e índice de alertas únicas por comentario/usuario. En la base oficial aplicar también `19_moderacion_calificaciones.sql` para añadir el id en el RPC de la app |
 | `0010_sugerencias_tipo.sql` | Siempre, en transacción separada | F4-07: añade `sugerencia_punto` al enum de notificaciones; en la base oficial aplicar también `20_notificacion_sugerencia.sql` fuera de una transacción |
 | `0011_sugerencias.sql` | Después de `0010` | Tablas e índice de desarrollo para sugerencias y notificaciones; el esquema oficial ya contiene las tablas |
+| `0012_gamificacion.sql` | En bases mínimas de desarrollo | F3-13: crea `mision`, `meta_comuna` y `logro` si faltan; el esquema oficial ya las contiene desde `12_tablas_panel.sql` y `06_logros.sql` |
 
 Si la tabla `usuario` ya existe (el Supabase del equipo), `0001` y `0002` se saltan. Las otras solo **agregan** lo que falta: no borran ni cambian datos existentes.
 
@@ -333,3 +334,31 @@ Pruebas: `npx vitest run tests/sugerencias-rutas.test.ts` y
 firmadas F2-07; el alcance definitivo por entidad depende de F2-05.
 Faltan validación con API real, SQL oficial en el entorno acordado y
 prueba de punta a punta con la app.
+
+## Avance parcial F3-13: misiones y metas mensuales
+
+Solo `super_admin` puede usar provisionalmente estas rutas de configuración
+global, hasta definir F2-05:
+
+| Método | Ruta | Uso |
+|---|---|---|
+| GET, POST | `/admin/gamificacion/misiones` | Lista y crea misiones con código, título, detalle, métrica, meta, puntos, bonus y estado |
+| PATCH | `/admin/gamificacion/misiones/:id` | Edita campos de la misión sin cambiar su código |
+| GET | `/admin/gamificacion/metas?mes=YYYY-MM-01` | Lista metas por comuna y mes |
+| POST, PATCH | `/admin/gamificacion/metas` | Crea o cambia `{ "comuna": "...", "mes": "YYYY-MM-01", "objetivo": 100 }` |
+| GET, POST | `/admin/gamificacion/logros` | Lista familias con niveles o crea una familia con uno a cinco niveles de metas crecientes |
+| PATCH | `/admin/gamificacion/logros/:codigo` | Edita nombre o descripción de todos los niveles de la familia |
+| POST | `/admin/gamificacion/logros/:codigo/niveles` | Añade un nivel con meta mayor que la última; máximo cinco |
+| PATCH | `/admin/gamificacion/logros/:codigo/niveles/:id` | Edita meta o recompensa sin romper el orden |
+
+Las escrituras dejan auditoría en la misma transacción. Una misión repetida
+o una meta existente en POST devuelve 409; PATCH de una meta inexistente
+devuelve 404. Los logros conservan el código y la métrica de su familia:
+`app_logros()` en el SQL oficial agrupa sus filas por código. Verificar con
+`npx vitest run tests/gamificacion-rutas.test.ts`
+y `scripts/probar-canjes-aislado.ps1` (PostgreSQL temporal).
+
+**No está terminada F3-13:** falta configurar parámetros generales, exponer el progreso de
+metas, conectar la app —su `app_misiones_semana()` actual devuelve una lista
+vacía—, y validar logros con el SQL oficial y permisos F2-05. No se alteró
+la base compartida.
