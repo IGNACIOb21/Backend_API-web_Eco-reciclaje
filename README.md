@@ -124,6 +124,13 @@ Los listados administrativos sí los muestran. Falta integrar la política en
 los consumidores de la app móvil y los permisos definitivos de F2-05.
 No aplicar la migración nueva a la base compartida sin revisión y respaldo.
 
+Para el selector de eventos, `GET /admin/entidades` acepta `buscar` (nombre,
+máximo 100 caracteres) además de `pagina` y `por_pagina`; `GET /admin/puntos`
+acepta `entidad_administradora_id` junto a `buscar`. Ambos filtran antes de
+paginar y tratan `%` y `_` como texto en la búsqueda. Se probaron en un
+esquema PostgreSQL temporal con más de 100 puntos; no cambian el alcance
+provisional de los roles.
+
 ## Endpoints (`/api/v1`)
 
 Errores siempre con la forma `{ "error": { "codigo", "mensaje", "detalles" } }`.

@@ -72,12 +72,14 @@ export const filtrosPuntosSchema = z.object({
   estado_operativo: z.enum(ESTADOS_OPERATIVOS).optional(),
   comuna: textoOpcional(60),
   categoria_residuo_id: id.optional(),
+  entidad_administradora_id: id.optional(),
 });
 
 /** Paginación del panel: /admin/entidades */
 export const paginaPanelSchema = z.object({
   pagina: z.coerce.number().int().min(1).max(10000).default(1),
   por_pagina: z.coerce.number().int().min(1).max(100).default(20),
+  buscar: textoOpcional(100),
 });
 
 export type NuevoPunto = z.infer<typeof nuevoPuntoSchema>;

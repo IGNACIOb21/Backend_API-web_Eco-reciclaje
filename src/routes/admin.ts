@@ -409,7 +409,9 @@ adminRouter.get(
   '/entidades',
   validarQuery(paginaPanelSchema),
   manejar(async (_req, res) => {
-    const { pagina, por_pagina } = res.locals.consulta as { pagina: number; por_pagina: number };
-    res.json(await puntos.listarEntidadesPanel(pagina, por_pagina));
+    const { pagina, por_pagina, buscar } = res.locals.consulta as {
+      pagina: number; por_pagina: number; buscar?: string
+    };
+    res.json(await puntos.listarEntidadesPanel(pagina, por_pagina, buscar));
   }),
 );
