@@ -369,10 +369,11 @@ devuelve 404. Los logros conservan el código y la métrica de su familia:
 `npx vitest run tests/gamificacion-rutas.test.ts`
 y `scripts/probar-canjes-aislado.ps1` (PostgreSQL temporal).
 
-**No está terminada F3-13:** falta configurar parámetros generales, exponer el progreso de
-metas, conectar la app —su `app_misiones_semana()` actual devuelve una lista
-vacía—, y validar logros con el SQL oficial y permisos F2-05. No se alteró
-la base compartida.
+**No está terminada F3-13:** los ajustes y el progreso comunal ya están
+preparados; falta desplegar SQL oficial en un entorno acordado, probar
+misiones y logros con la app real e integrar permisos F2-05. En la base
+compartida `app_misiones_semana()` aún devuelve una lista vacía y
+`app_comunidad_hoy()` entrega `objetivo: null`. No se alteró esa base.
 
 En la rama SQL local `tarea/f3-13-misiones-app` se prepararon
 `22_tipo_recompensa_mision.sql` y `23_misiones_app.sql`: lista semanal y
@@ -390,6 +391,13 @@ para `max_misiones_semana` (entero 1–50) y
 los ajustes y cada escritura queda auditada. El SQL oficial
 `24_config_gamificacion.sql` aplica esos valores a la lista semanal y al
 reclamo; no se desplegó en la base compartida.
+
+`GET /admin/gamificacion/metas` incluye `actual` (artículos aprobados en el
+mes y comuna) y `vecinos` (usuarios distintos), además de `objetivo`.
+Un reciclaje se cuenta una sola vez si coincide la comuna del usuario **o**
+del punto, con límites de mes en `America/Santiago`. El SQL local
+`26_meta_comuna_app.sql` entrega el objetivo real a `app_comunidad_hoy` y
+usa el mismo criterio. Está probado en PostgreSQL temporal; no desplegado.
 
 ## Avance parcial F3-16: eventos de reciclaje
 

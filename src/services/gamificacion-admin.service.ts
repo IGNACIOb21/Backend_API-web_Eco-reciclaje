@@ -44,9 +44,23 @@ export async function editarMision(id: number, datos: MisionEditada, actor: numb
 }
 
 export async function listarMetas(mes?: string) {
-  const r = await pool.query(`SELECT comuna, to_char(mes, 'YYYY-MM-DD') AS mes, objetivo, creado_en
-    FROM meta_comuna WHERE ($1::date IS NULL OR mes = $1::date)
-    ORDER BY mes DESC, comuna`, [mes ?? null]);
+  const r = await pool.query(`SELECT m.comuna, to_char(m.mes, 'YYYY-MM-DD') AS mes,
+      m.objetivo, m.creado_en, coalesce(avance.actual, 0)::int AS actual,
+      coalesce(avance.vecinos, 0)::int AS vecinos
+    FROM meta_comuna m
+    LEFT JOIN LATERAL (
+      SELECT sum(coalesce(r.cantidad_articulos, 1)) AS actual,
+        count(DISTINCT r.usuario_id) AS vecinos
+      FROM reciclaje r
+      JOIN usuario u ON u.usuario_id = r.usuario_id
+      LEFT JOIN punto_reciclaje p ON p.punto_reciclaje_id = r.punto_reciclaje_id
+      WHERE r.estado_validacion = 'aprobado'
+        AND r.fecha_reciclaje >= (m.mes::timestamp AT TIME ZONE 'America/Santiago')
+        AND r.fecha_reciclaje < ((m.mes + interval '1 month')::timestamp AT TIME ZONE 'America/Santiago')
+        AND (u.comuna = m.comuna OR p.comuna = m.comuna)
+    ) avance ON true
+    WHERE ($1::date IS NULL OR m.mes = $1::date)
+    ORDER BY m.mes DESC, m.comuna`, [mes ?? null]);
   return r.rows;
 }
 

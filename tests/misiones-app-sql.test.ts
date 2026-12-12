@@ -23,7 +23,7 @@ describe.skipIf(!url || !oficial)('F3-13: SQL de misiones de la app en base aisl
     const prueba = new URL(url!);
     prueba.searchParams.set('options', `-c search_path=${esquema}`);
     pool = new pg.Pool({ connectionString: prueba.toString(), ssl: false });
-    await pool.query(`CREATE TABLE usuario (usuario_id integer PRIMARY KEY);
+    await pool.query(`CREATE TABLE usuario (usuario_id integer PRIMARY KEY, comuna varchar(60));
       CREATE TABLE mision (
         mision_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         codigo text NOT NULL, titulo text NOT NULL, detalle text,
@@ -31,7 +31,11 @@ describe.skipIf(!url || !oficial)('F3-13: SQL de misiones de la app en base aisl
         bonus integer NOT NULL, activa boolean NOT NULL);
       CREATE TABLE reciclaje (
         usuario_id integer, categoria_residuo_id integer,
-        punto_reciclaje_id integer, estado_validacion text, fecha_reciclaje timestamptz);
+        punto_reciclaje_id integer, estado_validacion text, fecha_reciclaje timestamptz,
+        cantidad_articulos integer);
+      CREATE TABLE punto_reciclaje (punto_reciclaje_id integer PRIMARY KEY, comuna varchar(60));
+      CREATE TABLE meta_comuna (comuna varchar(60), mes date, objetivo integer,
+        PRIMARY KEY (comuna, mes));
       CREATE TABLE reporte_punto (usuario_id integer, fecha_reporte timestamptz);
       CREATE TABLE sugerencia_punto (usuario_id integer, fecha_sugerencia timestamptz);
       CREATE TABLE calificacion_punto (usuario_id integer, fecha_calificacion timestamptz);
@@ -44,7 +48,7 @@ describe.skipIf(!url || !oficial)('F3-13: SQL de misiones de la app en base aisl
         SELECT nullif(current_setting('app.test_usuario', true), '')::integer $$;
       INSERT INTO usuario VALUES (1), (2);`);
     for (const archivo of ['22_tipo_recompensa_mision.sql', '23_misiones_app.sql',
-      '24_config_gamificacion.sql']) {
+      '24_config_gamificacion.sql', '26_meta_comuna_app.sql']) {
       const sql = (await readFile(path.join(oficial!, archivo), 'utf8'))
         .replaceAll('public.', `${esquema}.`);
       await pool.query(sql);
@@ -60,7 +64,9 @@ describe.skipIf(!url || !oficial)('F3-13: SQL de misiones de la app en base aisl
   });
   beforeEach(async () => {
     await pool.query(`TRUNCATE movimiento_punto, mision_reclamo, mision, reciclaje,
-      reporte_punto, sugerencia_punto, calificacion_punto RESTART IDENTITY CASCADE;
+      reporte_punto, sugerencia_punto, calificacion_punto, punto_reciclaje, meta_comuna
+      RESTART IDENTITY CASCADE;
+      UPDATE usuario SET comuna = null;
       UPDATE config_gamificacion SET valor = CASE clave
         WHEN 'max_misiones_semana' THEN '10'::jsonb ELSE 'true'::jsonb END`);
   });
@@ -168,10 +174,42 @@ describe.skipIf(!url || !oficial)('F3-13: SQL de misiones de la app en base aisl
       c.release();
     }
   });
+  it('la app ve la meta del mes y solo artículos aprobados de la comuna', async () => {
+    await pool.query(`INSERT INTO meta_comuna VALUES
+      ('Santiago', (date_trunc('month', now() at time zone 'America/Santiago'))::date, 12);
+      INSERT INTO punto_reciclaje VALUES (1, 'Santiago'), (2, 'Otra');
+      UPDATE usuario SET comuna = 'Otra' WHERE usuario_id = 2;
+      INSERT INTO reciclaje(usuario_id,punto_reciclaje_id,cantidad_articulos,
+        estado_validacion,fecha_reciclaje) VALUES
+        (1, 1, 2, 'aprobado', now()),
+        (2, 1, 3, 'aprobado', now()),
+        (1, 1, 9, 'en_revision', now()),
+        (1, 1, 8, 'aprobado', now() - interval '40 days')`);
+    const c = await pool.connect();
+    try {
+      await c.query(`SET app.test_usuario = '1'`);
+      await c.query('SET ROLE authenticated');
+      const hoy = (await c.query(`SELECT ${esquema}.app_comunidad_hoy('Santiago') AS datos`))
+        .rows[0].datos;
+      expect(hoy).toMatchObject({
+        comuna: 'Santiago', objetivo: 12, actual: 5, vecinos: 2, tu_aporte: 2,
+      });
+      expect((await pool.query('SELECT comuna FROM usuario WHERE usuario_id = 1')).rows[0].comuna)
+        .toBe('Santiago');
+      const sinMeta = (await c.query(`SELECT ${esquema}.app_comunidad_hoy('Otra') AS datos`))
+        .rows[0].datos;
+      expect(sinMeta.objetivo).toBeNull();
+    } finally {
+      await c.query('RESET ROLE');
+      await c.query('RESET app.test_usuario');
+      c.release();
+    }
+  });
   it('prueba estructural oficial con rollback', async () => {
     const c = await pool.connect();
     try {
-      for (const archivo of ['prueba_misiones_app.sql', 'prueba_config_gamificacion.sql']) {
+      for (const archivo of ['prueba_misiones_app.sql', 'prueba_config_gamificacion.sql',
+        'prueba_meta_comuna_app.sql']) {
         const sql = (await readFile(path.join(oficial!, 'pruebas', archivo), 'utf8'))
           .replaceAll('public.', `${esquema}.`);
         await c.query(sql);

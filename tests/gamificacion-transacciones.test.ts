@@ -33,6 +33,10 @@ describe.skipIf(!url)('F3-13: misiones y metas aisladas', () => {
     const ajustes = await readFile(new URL('../db/migrations/0015_config_gamificacion.sql', import.meta.url), 'utf8');
     await pool.query(ajustes);
     await pool.query(ajustes);
+    await pool.query(`CREATE TABLE usuario (usuario_id integer PRIMARY KEY, comuna varchar(60));
+      CREATE TABLE punto_reciclaje (punto_reciclaje_id integer PRIMARY KEY, comuna varchar(60));
+      CREATE TABLE reciclaje (usuario_id integer, punto_reciclaje_id integer,
+        cantidad_articulos integer, fecha_reciclaje timestamptz, estado_validacion varchar(12))`);
   });
   afterAll(async () => {
     await pool?.end();
@@ -42,7 +46,7 @@ describe.skipIf(!url)('F3-13: misiones y metas aisladas', () => {
     }
   });
   beforeEach(async () => {
-    await pool.query('TRUNCATE mision, meta_comuna, logro, auditoria RESTART IDENTITY');
+    await pool.query('TRUNCATE mision, meta_comuna, logro, auditoria, usuario, punto_reciclaje, reciclaje RESTART IDENTITY');
     await pool.query(`UPDATE config_gamificacion SET valor = CASE clave
       WHEN 'max_misiones_semana' THEN '10'::jsonb ELSE 'true'::jsonb END`);
   });
@@ -77,6 +81,27 @@ describe.skipIf(!url)('F3-13: misiones y metas aisladas', () => {
       .toMatchObject({ objetivo: 120 });
     expect(await servicio.listarMetas('2027-01-01')).toHaveLength(1);
     expect((await pool.query('SELECT count(*)::int AS total FROM meta_comuna')).rows[0].total).toBe(1);
+  });
+  it('calcula artículos aprobados y vecinos en el mes de Chile sin duplicar usuario y punto', async () => {
+    await servicio.guardarMeta({ comuna: 'Santiago', mes: '2027-01-01', objetivo: 20 }, 1);
+    await servicio.guardarMeta({ comuna: 'Santiago', mes: '2027-02-01', objetivo: 30 }, 1);
+    await servicio.guardarMeta({ comuna: 'Valparaíso', mes: '2027-01-01', objetivo: 10 }, 1);
+    await pool.query(`INSERT INTO usuario VALUES (1, 'Santiago'), (2, 'Valparaíso');
+      INSERT INTO punto_reciclaje VALUES (1, 'Santiago'), (2, 'Valparaíso');
+      INSERT INTO reciclaje VALUES
+        (1, 1, 2, '2027-01-01T03:00:00Z', 'aprobado'),
+        (1, null, null, '2027-02-01T02:59:59Z', 'aprobado'),
+        (2, 1, 3, '2027-01-15T15:00:00Z', 'aprobado'),
+        (2, 2, 9, '2027-01-10T15:00:00Z', 'en_revision'),
+        (1, 1, 8, '2027-01-01T02:59:59Z', 'aprobado'),
+        (1, 1, 7, '2027-02-01T03:00:00Z', 'rechazado')`);
+    expect(await servicio.listarMetas('2027-01-01')).toMatchObject([
+      { comuna: 'Santiago', objetivo: 20, actual: 6, vecinos: 2 },
+      { comuna: 'Valparaíso', objetivo: 10, actual: 3, vecinos: 1 },
+    ]);
+    expect(await servicio.listarMetas('2027-02-01')).toMatchObject([
+      { comuna: 'Santiago', actual: 0, vecinos: 0 },
+    ]);
   });
   it('crea una familia con niveles crecientes y edita todos los nombres', async () => {
     const datos = { codigo: 'explorador', nombre: 'Explorador', descripcion: 'Reciclar',
