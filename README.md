@@ -441,5 +441,9 @@ solo `super_admin` tiene acceso.
 El SQL oficial ya incluye `servicio_tercero` y `app_servicios()`, que muestra
 solo los servicios activos; no se modifica la base compartida. Verificaciones:
 `npx vitest run tests/servicios-rutas.test.ts` y PostgreSQL temporal en
-`scripts/probar-canjes-aislado.ps1`. **Pendiente:** probar el recorrido con
-la app y el esquema oficial y definir el acceso por entidad F2-05.
+`scripts/probar-canjes-aislado.ps1`. La prueba aislada ejecuta las funciones
+reales `app_postular_servicio`, `app_mis_postulaciones` y `app_servicios` de
+`02_funciones_app.sql`: una propuesta no se publica hasta aprobarla y deja
+de aparecer al desactivarla; `anon` no puede postular. **Pendiente:** probar
+el recorrido en la app y el esquema oficial completo y definir el acceso
+por entidad F2-05.

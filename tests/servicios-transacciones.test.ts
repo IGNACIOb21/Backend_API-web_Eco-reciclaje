@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const url = process.env.CANJES_DATABASE_URL_TEST;
+const sqlOficial = process.env.F309_SQL_OFICIAL;
 const esquema = `servicios_${randomUUID().replaceAll('-', '')}`;
 let admin: pg.Pool;
 let pool: pg.Pool;
@@ -16,6 +18,12 @@ describe.skipIf(!url)('F3-19: servicios en PostgreSQL temporal', () => {
   beforeAll(async () => {
     admin = new pg.Pool({ connectionString: url!, ssl: false });
     await admin.query(`CREATE SCHEMA ${esquema}`);
+    for (const rol of ['anon', 'authenticated']) {
+      try { await admin.query(`CREATE ROLE ${rol}`); }
+      catch (error) {
+        if ((error as { code?: string }).code !== '42710') throw error;
+      }
+    }
     const prueba = new URL(url!);
     prueba.searchParams.set('options', `-c search_path=${esquema}`);
     process.env.DATABASE_URL = prueba.toString();
@@ -23,12 +31,37 @@ describe.skipIf(!url)('F3-19: servicios en PostgreSQL temporal', () => {
     ({ pool } = await import('../src/db.js'));
     servicio = await import('../src/services/servicios-admin.service.js');
     await pool.query(`CREATE TABLE usuario (usuario_id integer PRIMARY KEY);
+      CREATE TABLE categoria_residuo (codigo text);
       CREATE TABLE auditoria (auditoria_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         usuario_id integer, accion text, tabla text, registro_id text, antes jsonb, despues jsonb);
-      INSERT INTO usuario VALUES (1), (2);`);
+      CREATE FUNCTION app_usuario_id() RETURNS integer LANGUAGE sql STABLE AS $$
+        SELECT nullif(current_setting('app.test_usuario', true), '')::integer $$;
+      INSERT INTO usuario VALUES (1), (2);
+      INSERT INTO categoria_residuo VALUES ('papel');`);
     const sql = await readFile(new URL('../db/migrations/0014_servicios.sql', import.meta.url), 'utf8');
     await pool.query(sql);
     await pool.query(sql);
+    if (sqlOficial) {
+      const fuente = await readFile(path.join(sqlOficial, '02_funciones_app.sql'), 'utf8');
+      for (const nombre of ['app_servicios', 'app_postular_servicio', 'app_mis_postulaciones']) {
+        const inicio = fuente.indexOf(`create or replace function public.${nombre}(`);
+        if (inicio < 0) throw new Error(`Falta ${nombre} en SQL oficial`);
+        const fin = fuente.indexOf('$$;', inicio);
+        const funcion = fuente.slice(inicio, fin + 3)
+          .replaceAll('public.', `${esquema}.`)
+          .replace('set search_path = public', `set search_path = ${esquema}`);
+        await pool.query(funcion);
+      }
+      await admin.query(`GRANT USAGE ON SCHEMA ${esquema} TO anon, authenticated`);
+      await pool.query(`REVOKE ALL ON FUNCTION app_servicios(text,text[]) FROM PUBLIC, anon;
+        REVOKE ALL ON FUNCTION app_postular_servicio(text,text,text[],text[],text,boolean,jsonb)
+          FROM PUBLIC, anon;
+        REVOKE ALL ON FUNCTION app_mis_postulaciones() FROM PUBLIC, anon;
+        GRANT EXECUTE ON FUNCTION app_servicios(text,text[]) TO anon, authenticated;
+        GRANT EXECUTE ON FUNCTION app_postular_servicio(text,text,text[],text[],text,boolean,jsonb)
+          TO authenticated;
+        GRANT EXECUTE ON FUNCTION app_mis_postulaciones() TO authenticated`);
+    }
   });
   afterAll(async () => {
     await pool?.end();
@@ -70,5 +103,39 @@ describe.skipIf(!url)('F3-19: servicios en PostgreSQL temporal', () => {
     expect(await servicio.detalleServicio(creado.servicio_tercero_id))
       .toMatchObject({ materiales: ['papel'] });
     expect((await pool.query('SELECT count(*)::int AS total FROM auditoria')).rows[0].total).toBe(2);
+  });
+  it.skipIf(!sqlOficial)('propuesta de la app aparece solo tras aprobación y desaparece al desactivar', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query(`SET app.test_usuario = '2'`);
+      await c.query('SET ROLE authenticated');
+      const postulacion = (await c.query(`SELECT ${esquema}.app_postular_servicio(
+        'Retiro barrial', 'contacto@example.com', ARRAY['Santiago'],
+        ARRAY['papel']) AS id`)).rows[0].id;
+      expect((await c.query(`SELECT * FROM ${esquema}.app_mis_postulaciones()`)).rows)
+        .toMatchObject([{ id: postulacion, estado: 'pendiente' }]);
+      await c.query('RESET ROLE');
+      await c.query('SET ROLE anon');
+      expect((await c.query(`SELECT * FROM ${esquema}.app_servicios()`)).rows).toHaveLength(0);
+      await expect(c.query(`SELECT ${esquema}.app_postular_servicio(
+        'Otro', 'contacto@example.com', ARRAY['Santiago'], ARRAY['papel'])`))
+        .rejects.toMatchObject({ code: '42501' });
+      await c.query('RESET ROLE');
+      expect(await servicio.cambiarEstado(Number(postulacion), 'aprobar', 1))
+        .toMatchObject({ estado: 'activo' });
+      await c.query('SET ROLE anon');
+      expect((await c.query(`SELECT * FROM ${esquema}.app_servicios('Santiago', ARRAY['papel'])`))
+        .rows).toMatchObject([{ id: postulacion, nombre: 'Retiro barrial' }]);
+      expect((await c.query(`SELECT * FROM ${esquema}.app_servicios('Otra', ARRAY['papel'])`))
+        .rows).toHaveLength(0);
+      await c.query('RESET ROLE');
+      await servicio.cambiarEstado(Number(postulacion), 'desactivar', 1);
+      await c.query('SET ROLE anon');
+      expect((await c.query(`SELECT * FROM ${esquema}.app_servicios()`)).rows).toHaveLength(0);
+    } finally {
+      await c.query('RESET ROLE');
+      await c.query('RESET app.test_usuario');
+      c.release();
+    }
   });
 });
