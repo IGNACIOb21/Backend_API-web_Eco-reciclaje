@@ -414,15 +414,19 @@ PostgreSQL temporal `scripts/probar-canjes-aislado.ps1`, que comprueba además
 el SQL oficial `21_eventos_cupos.sql` en un esquema independiente. Ni ese SQL
 ni las migraciones se aplicaron a la base compartida.
 
-**Pendiente:** conectar la inscripción de la app con una comprobación
-transaccional de cupos, validar que el evento creado aparezca en la app y
-definir permisos por entidad con F2-05. La ausencia de control de cupos
-en el flujo de inscripción de la app impide declarar F3-16 terminada.
+**Pendiente:** el SQL local `27_eventos_app.sql` prepara
+`app_eventos_proximos(pagina,por_pagina)` y `app_inscribirse_evento(id)`.
+La lista entrega cupos disponibles e inscripción propia; la escritura
+serializa por evento, exige sesión y fecha futura. Se probó con el rol
+`authenticated`, sin acceso directo a `evento_usuario`, y con dos
+inscripciones simultáneas. Falta conectar la app real, aplicar SQL en
+un entorno acordado y definir permisos por entidad con F2-05.
 `0016_eventos_aforo.sql` y el SQL oficial `25_eventos_aforo.sql` preparan
 una garantía adicional en la base: incluso las inserciones concurrentes
 en `evento_usuario` esperan el bloqueo del evento y nunca superan `cupos`.
 El control se probó en PostgreSQL temporal; **no está desplegado** ni
-reemplaza la conexión de la app al flujo de inscripción.
+reemplaza la conexión de la app al flujo de inscripción. Inscribirse no
+otorga los puntos extra: necesitará validación de asistencia separada.
 
 ## Avance parcial F3-19: servicios de terceros
 

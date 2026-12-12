@@ -38,7 +38,10 @@ describe.skipIf(!url)('F3-16: eventos en PostgreSQL temporal', () => {
       CREATE TABLE punto_reciclaje (punto_reciclaje_id integer PRIMARY KEY,
         entidad_administradora_id integer REFERENCES entidad_administradora);
       CREATE TABLE auditoria (auditoria_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-        usuario_id integer, accion text, tabla text, registro_id text, antes jsonb, despues jsonb);`);
+        usuario_id integer, accion text, tabla text, registro_id text, antes jsonb, despues jsonb);
+      CREATE FUNCTION app_usuario_id() RETURNS integer LANGUAGE sql STABLE AS $$
+        SELECT nullif(current_setting('app.test_usuario', true), '')::integer $$;`);
+    await admin.query(`GRANT USAGE ON SCHEMA ${esquema} TO authenticated`);
     const sql = await readFile(new URL('../db/migrations/0013_eventos.sql', import.meta.url), 'utf8');
     await pool.query(sql);
     await pool.query(sql);
@@ -46,7 +49,8 @@ describe.skipIf(!url)('F3-16: eventos en PostgreSQL temporal', () => {
     await pool.query(aforo);
     await pool.query(aforo);
     if (sqlOficial) {
-      for (const archivo of ['21_eventos_cupos.sql', '25_eventos_aforo.sql']) {
+      for (const archivo of ['21_eventos_cupos.sql', '25_eventos_aforo.sql',
+        '27_eventos_app.sql']) {
         const oficial = (await readFile(path.join(sqlOficial, archivo), 'utf8'))
           .replaceAll('public.', `${esquema}.`);
         await pool.query(oficial);
@@ -130,10 +134,85 @@ describe.skipIf(!url)('F3-16: eventos en PostgreSQL temporal', () => {
     [lleno.evento_reciclaje_id, origen.evento_reciclaje_id]))
       .rejects.toMatchObject({ message: 'evento_sin_cupos' });
   });
+  it.skipIf(!sqlOficial)('la app lista cupos e inscribe solo a su usuario, sin acceso directo', async () => {
+    const futuro = new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString();
+    const fin = new Date(Date.now() + 3 * 24 * 60 * 60_000).toISOString();
+    const e = await servicio.crearEvento({ ...datos, cupos: 1,
+      fecha_inicio: futuro, fecha_fin: fin }, 1);
+    await servicio.crearEvento({ ...datos, nombre_evento: 'Pasado',
+      fecha_inicio: '2020-01-01T12:00:00Z', fecha_fin: '2020-01-01T15:00:00Z' }, 1);
+    const c = await pool.connect();
+    try {
+      await c.query(`SET app.test_usuario = '1'`);
+      await c.query('SET ROLE authenticated');
+      const lista = (await c.query(`SELECT ${esquema}.app_eventos_proximos() AS datos`)).rows[0].datos;
+      expect(lista).toMatchObject([{
+        id_evento: e.evento_reciclaje_id, cupos: 1, inscritos: 0,
+        cupos_disponibles: 1, inscrito: false,
+      }]);
+      await expect(c.query(`INSERT INTO ${esquema}.evento_usuario(evento_reciclaje_id, usuario_id)
+        VALUES ($1, 2)`, [e.evento_reciclaje_id])).rejects.toMatchObject({ code: '42501' });
+      expect((await c.query(`SELECT ${esquema}.app_inscribirse_evento($1) AS datos`,
+        [e.evento_reciclaje_id])).rows[0].datos).toEqual({
+        id_evento: e.evento_reciclaje_id, inscrito: true,
+      });
+      const despues = (await c.query(`SELECT ${esquema}.app_eventos_proximos() AS datos`)).rows[0].datos;
+      expect(despues).toMatchObject([{ inscritos: 1, cupos_disponibles: 0, inscrito: true }]);
+      await expect(c.query(`SELECT ${esquema}.app_inscribirse_evento($1)`,
+        [e.evento_reciclaje_id])).rejects.toMatchObject({ message: 'evento_ya_inscrito' });
+    } finally {
+      await c.query('RESET ROLE');
+      await c.query('RESET app.test_usuario');
+      c.release();
+    }
+  });
+  it.skipIf(!sqlOficial)('dos inscripciones RPC simultáneas compiten por un solo cupo', async () => {
+    const e = await servicio.crearEvento({ ...datos, cupos: 1,
+      fecha_inicio: new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString(),
+      fecha_fin: new Date(Date.now() + 3 * 24 * 60 * 60_000).toISOString() }, 1);
+    const clientes = await Promise.all([pool.connect(), pool.connect()]);
+    try {
+      await Promise.all(clientes.map(async (c, i) => {
+        await c.query(`SET app.test_usuario = '${i + 1}'`);
+        await c.query('SET ROLE authenticated');
+      }));
+      const resultados = await Promise.allSettled(clientes.map((c) =>
+        c.query(`SELECT ${esquema}.app_inscribirse_evento($1)`, [e.evento_reciclaje_id])));
+      expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(resultados.filter((r) => r.status === 'rejected')).toHaveLength(1);
+      expect((await pool.query('SELECT count(*)::int AS total FROM evento_usuario')).rows[0].total).toBe(1);
+    } finally {
+      await Promise.all(clientes.map(async (c) => {
+        await c.query('RESET ROLE');
+        await c.query('RESET app.test_usuario');
+        c.release();
+      }));
+    }
+  });
+  it.skipIf(!sqlOficial)('la RPC rechaza sesión ausente, paginación inválida y evento iniciado', async () => {
+    await expect(pool.query(`SELECT ${esquema}.app_eventos_proximos()`))
+      .rejects.toMatchObject({ message: 'sesion_requerida' });
+    const e = await servicio.crearEvento({ ...datos,
+      fecha_inicio: '2020-01-01T12:00:00Z', fecha_fin: '2020-01-01T15:00:00Z' }, 1);
+    const c = await pool.connect();
+    try {
+      await c.query(`SET app.test_usuario = '1'`);
+      await c.query('SET ROLE authenticated');
+      await expect(c.query(`SELECT ${esquema}.app_eventos_proximos(1,101)`))
+        .rejects.toMatchObject({ message: 'paginacion_invalida' });
+      await expect(c.query(`SELECT ${esquema}.app_inscribirse_evento($1)`,
+        [e.evento_reciclaje_id])).rejects.toMatchObject({ message: 'evento_ya_iniciado' });
+    } finally {
+      await c.query('RESET ROLE');
+      await c.query('RESET app.test_usuario');
+      c.release();
+    }
+  });
   it.skipIf(!sqlOficial)('valida SQL oficial en esquema aislado', async () => {
     const c = await pool.connect();
     try {
-      for (const archivo of ['prueba_eventos_cupos.sql', 'prueba_eventos_aforo.sql']) {
+      for (const archivo of ['prueba_eventos_cupos.sql', 'prueba_eventos_aforo.sql',
+        'prueba_eventos_app.sql']) {
         const sql = (await readFile(path.join(sqlOficial!, 'pruebas', archivo), 'utf8'))
           .replaceAll('public.', `${esquema}.`);
         await c.query(sql);
