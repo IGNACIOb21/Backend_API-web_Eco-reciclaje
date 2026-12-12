@@ -131,11 +131,18 @@ describe.skipIf(!url)('F3-11: moderación con PostgreSQL temporal', () => {
   });
 
   it.skipIf(!sqlOficial)('la función oficial incluye el id y retira opiniones ocultas', async () => {
+    await pool.query(`UPDATE calificacion_punto SET etiquetas = ARRAY['solo_oculto']
+      WHERE calificacion_punto_id = 10;
+      UPDATE calificacion_punto SET etiquetas = ARRAY['visible']
+      WHERE calificacion_punto_id = 11`);
     const previo = await pool.query(`SELECT ${esquema}.app_opiniones_punto(1) AS datos`);
     expect(previo.rows[0].datos.opiniones.map((o: { id: number }) => o.id).sort()).toEqual([10, 11]);
+    expect(previo.rows[0].datos.etiquetas.map((e: { etiqueta: string }) => e.etiqueta).sort())
+      .toEqual(['solo_oculto', 'visible']);
     await servicio.moderarComentario(10, 'ocultar', 4, 'Ofensivo');
     const despues = await pool.query(`SELECT ${esquema}.app_opiniones_punto(1) AS datos`);
     expect(despues.rows[0].datos.opiniones.map((o: { id: number }) => o.id)).toEqual([11]);
+    expect(despues.rows[0].datos.etiquetas).toEqual([{ etiqueta: 'visible', cantidad: 1 }]);
     await pool.query(`ALTER TABLE punto_reciclaje ALTER COLUMN punto_reciclaje_id RESTART WITH 100;
       ALTER TABLE usuario ALTER COLUMN usuario_id RESTART WITH 100;
       ALTER TABLE calificacion_punto ALTER COLUMN calificacion_punto_id RESTART WITH 100`);

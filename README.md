@@ -315,7 +315,7 @@ Las acciones de moderación solo aceptan comentarios pendientes; bloquean la
 fila, auditan dentro de la misma transacción y no borran las calificaciones.
 Los conteos excluyen calificaciones sin comentario. En el SQL oficial
 `19_moderacion_calificaciones.sql`, `app_opiniones_punto` incorpora `id` a cada
-opinión y conserva el filtro que omite las ocultas. La tabla nueva tiene RLS
+opinión y omite las ocultas **también del conteo de etiquetas**. La tabla nueva tiene RLS
 activado y no concede acceso directo a `anon` ni `authenticated`; las alertas
 de esta API usan su propio JWT, **no** el token de Supabase de la app.
 
