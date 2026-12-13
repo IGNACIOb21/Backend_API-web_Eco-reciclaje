@@ -366,7 +366,9 @@ global, hasta definir F2-05:
 Las escrituras dejan auditoría en la misma transacción. Una misión repetida
 o una meta existente en POST devuelve 409; PATCH de una meta inexistente
 devuelve 404. Los logros conservan el código y la métrica de su familia:
-`app_logros()` en el SQL oficial agrupa sus filas por código. Verificar con
+`app_logros()` en el SQL oficial agrupa sus filas por código. Al crear un logro
+`categoria:<codigo>`, la API exige que exista una categoría activa para que
+la app pueda medir su progreso. Verificar con
 `npx vitest run tests/gamificacion-rutas.test.ts`
 y `scripts/probar-canjes-aislado.ps1` (PostgreSQL temporal).
 

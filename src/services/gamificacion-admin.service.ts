@@ -1,5 +1,5 @@
 import { pool, transaccion } from '../db.js';
-import { conflicto } from '../lib/errors.js';
+import { conflicto, ErrorApi } from '../lib/errors.js';
 import type { FamiliaEditada, FamiliaLogro, MetaComuna, MisionEditada, MisionNueva,
   NivelEditado, NivelLogro } from '../validators/gamificacion.js';
 
@@ -123,6 +123,13 @@ async function bloquearFamilia(c: { query: (sql: string, params: unknown[]) => P
 export async function crearFamilia(datos: FamiliaLogro, actor: number) {
   return transaccion(async (c) => {
     await bloquearFamilia(c, datos.codigo);
+    if (datos.metrica.startsWith('categoria:')) {
+      const categoria = await c.query(`SELECT 1 FROM categoria_residuo
+        WHERE codigo = $1 AND activo = true LIMIT 1`, [datos.metrica.slice('categoria:'.length)]);
+      if (!categoria.rowCount) {
+        throw new ErrorApi(422, 'CATEGORIA_INVALIDA', 'Selecciona una categoría de residuo activa');
+      }
+    }
     const existe = await c.query('SELECT 1 FROM logro WHERE codigo = $1 LIMIT 1', [datos.codigo]);
     if (existe.rowCount) throw conflicto('FAMILIA_DUPLICADA', 'Ya existe esa familia de logros');
     const niveles = [];
