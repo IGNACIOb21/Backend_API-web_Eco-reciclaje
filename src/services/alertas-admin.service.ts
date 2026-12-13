@@ -1,6 +1,6 @@
 import { pool, transaccion } from '../db.js';
 import { ErrorApi } from '../lib/errors.js';
-import type { FiltrosAlertas, FiltrosReportes } from '../validators/alertas.js';
+import type { FiltrosAdministradores, FiltrosAlertas, FiltrosReportes } from '../validators/alertas.js';
 
 // La ruta del objeto de Storage nunca se entrega al cliente. F2-07 añadirá
 // una URL firmada de duración corta y el permiso correspondiente.
@@ -12,6 +12,22 @@ const ALERTA = `t.ticket_mantenimiento_id, t.reporte_punto_id,
   t.estado_ticket, t.fecha_creacion, t.fecha_resolucion, t.notas_mantenimiento,
   r.punto_reciclaje_id, p.nombre_punto, r.tipo_reporte,
   (r.tipo_reporte = 'danio_estructura') AS urgente`;
+
+/** Coincide con la validación del destinatario al asignar; no expone correos ni roles ajenos. */
+export async function listarAdministradores({ pagina, por_pagina, buscar }: FiltrosAdministradores) {
+  const filtro = `WHERE u.activo = true
+    AND EXISTS (SELECT 1 FROM usuario_rol ur JOIN rol ro USING (rol_id)
+      WHERE ur.usuario_id = u.usuario_id AND ro.nombre IN ('administrador', 'super_admin'))
+    AND ($1::text = '' OR position(lower($1) in lower(u.nombre_usuario)) > 0
+      OR u.usuario_id::text = $1)`;
+  const [cuenta, filas] = await Promise.all([
+    pool.query<{ total: number }>(`SELECT count(*)::int AS total FROM usuario u ${filtro}`, [buscar]),
+    pool.query<{ usuario_id: number; nombre_usuario: string }>(`SELECT u.usuario_id, u.nombre_usuario
+      FROM usuario u ${filtro} ORDER BY u.nombre_usuario, u.usuario_id LIMIT $2 OFFSET $3`,
+    [buscar, por_pagina, (pagina - 1) * por_pagina]),
+  ]);
+  return { datos: filas.rows, paginacion: { pagina, por_pagina, total: cuenta.rows[0]!.total } };
+}
 
 export async function listarReportes({ pagina, por_pagina, estado }: FiltrosReportes) {
   const filtro = 'WHERE ($1::text IS NULL OR r.estado_reporte::text = $1)';

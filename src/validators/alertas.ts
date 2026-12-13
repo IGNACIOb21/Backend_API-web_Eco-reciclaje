@@ -13,6 +13,12 @@ export const filtrosAlertasSchema = z.object({
   urgente: z.enum(['true', 'false']).optional(),
 }).strict();
 
+export const filtrosAdministradoresSchema = z.object({
+  pagina: z.coerce.number().int().min(1).max(10000).default(1),
+  por_pagina: z.coerce.number().int().min(1).max(100).default(20),
+  buscar: z.string().trim().max(100).default(''),
+}).strict();
+
 export const asignarAlertaSchema = z.object({
   administrador_id: z.number().int().positive(),
 }).strict();
@@ -27,3 +33,4 @@ export const editarAlertaSchema = z.object({
 
 export type FiltrosReportes = z.infer<typeof filtrosReportesSchema>;
 export type FiltrosAlertas = z.infer<typeof filtrosAlertasSchema>;
+export type FiltrosAdministradores = z.infer<typeof filtrosAdministradoresSchema>;

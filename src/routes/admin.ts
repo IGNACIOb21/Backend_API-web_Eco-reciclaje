@@ -13,8 +13,9 @@ import { cancelarCanjeSchema, editarBeneficioSchema, filtrosCanjesSchema, nuevoB
   type FiltrosCanjes, type PaginaBeneficios } from '../validators/canjes.js';
 import * as canjes from '../services/canjes-admin.service.js';
 import * as alertas from '../services/alertas-admin.service.js';
-import { asignarAlertaSchema, editarAlertaSchema, filtrosAlertasSchema, filtrosReportesSchema, notaAlertaSchema,
-  type FiltrosAlertas, type FiltrosReportes } from '../validators/alertas.js';
+import { asignarAlertaSchema, editarAlertaSchema, filtrosAdministradoresSchema, filtrosAlertasSchema,
+  filtrosReportesSchema, notaAlertaSchema,
+  type FiltrosAdministradores, type FiltrosAlertas, type FiltrosReportes } from '../validators/alertas.js';
 import * as moderacion from '../services/moderacion.service.js';
 import { filtrosModeracionSchema, ocultarComentarioSchema, type FiltrosModeracion } from '../validators/moderacion.js';
 import * as sugerencias from '../services/sugerencias-admin.service.js';
@@ -227,6 +228,9 @@ adminRouter.post('/reportes/:id/alerta', validarId(idSchema),
   }));
 adminRouter.get('/alertas', validarQuery(filtrosAlertasSchema),
   manejar(async (_req, res) => res.json(await alertas.listarAlertas(res.locals.consulta as FiltrosAlertas))));
+adminRouter.get('/alertas/administradores', validarQuery(filtrosAdministradoresSchema),
+  manejar(async (_req, res) => res.json(
+    await alertas.listarAdministradores(res.locals.consulta as FiltrosAdministradores))));
 adminRouter.get('/alertas/:id', validarId(idSchema),
   manejar(async (_req, res) => {
     const alerta = await alertas.detalleAlerta(res.locals.id as number);

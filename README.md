@@ -276,6 +276,7 @@ Rutas administrativas con JWT (`administrador`/`super_admin`):
 | GET | `/admin/reportes?pagina&por_pagina&estado` | Reportes paginados, con `foto_disponible` y ticket asociado |
 | POST | `/admin/reportes/:id/alerta` | Crea un ticket único y pone el reporte `en_revision` |
 | GET | `/admin/alertas?pagina&por_pagina&estado&urgente` | Bandeja paginada, urgentes primero (`danio_estructura`); `urgente=true` filtra |
+| GET | `/admin/alertas/administradores?pagina&por_pagina&buscar` | Administradores activos asignables, por nombre o ID; solo ID y nombre |
 | GET | `/admin/alertas/:id` | Detalle del ticket y reporte |
 | PATCH | `/admin/alertas/:id` | `{ "notas_mantenimiento": "..." }`, solo si está abierto |
 | POST | `/admin/alertas/:id/asignar` | `{ "administrador_id": 2 }`, solo si está pendiente |
