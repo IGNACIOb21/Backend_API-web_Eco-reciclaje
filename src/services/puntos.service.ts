@@ -1,4 +1,5 @@
 import { pool, transaccion } from '../db.js';
+import { auditar, type ContextoAuditoria } from '../lib/auditoria.js';
 import { ErrorApi } from '../lib/errors.js';
 import type { FiltrosPuntos, NuevoPunto } from '../validators/puntos.js';
 
@@ -69,7 +70,7 @@ export async function listarEntidades() {
 const datosInvalidos = () =>
   new ErrorApi(422, 'REFERENCIA_INVALIDA', 'La entidad o uno de los materiales no existen');
 
-export async function crearPunto(p: NuevoPunto): Promise<Punto & { materiales: number[] }> {
+export async function crearPunto(p: NuevoPunto, ctx: ContextoAuditoria): Promise<Punto & { materiales: number[] }> {
   return transaccion(async (c) => {
     const entidad = await c.query('SELECT 1 FROM entidad_administradora WHERE entidad_administradora_id = $1', [
       p.entidad_administradora_id,
@@ -93,30 +94,52 @@ export async function crearPunto(p: NuevoPunto): Promise<Punto & { materiales: n
        SELECT $1, x FROM unnest($2::int[]) AS x`,
       [punto.punto_reciclaje_id, p.materiales],
     );
+    await auditar(c, ctx, 'punto_creado', 'punto_reciclaje', punto.punto_reciclaje_id, {
+      nombre_punto: punto.nombre_punto,
+      materiales: p.materiales,
+    });
     return { ...punto, materiales: p.materiales };
   });
 }
 
 /** Deja el punto "fuera_servicio" (deja de aparecer como disponible). null si no existe. */
-export async function desactivarPunto(id: number): Promise<Punto | null> {
-  const r = await pool.query<Punto>(
-    `UPDATE punto_reciclaje AS p SET estado_operativo = 'fuera_servicio', actualizado_en = now()
-      WHERE p.punto_reciclaje_id = $1
-      RETURNING ${COLUMNAS_PUNTO}`,
-    [id],
-  );
-  return r.rows[0] ?? null;
+export async function desactivarPunto(id: number, ctx: ContextoAuditoria): Promise<Punto | null> {
+  return transaccion(async (c) => {
+    const previo = await c.query<{ estado_operativo: string }>(
+      'SELECT estado_operativo::text AS estado_operativo FROM punto_reciclaje WHERE punto_reciclaje_id = $1 FOR UPDATE',
+      [id],
+    );
+    if (!previo.rows[0]) return null;
+    const r = await c.query<Punto>(
+      `UPDATE punto_reciclaje AS p SET estado_operativo = 'fuera_servicio', actualizado_en = now()
+        WHERE p.punto_reciclaje_id = $1
+        RETURNING ${COLUMNAS_PUNTO}`,
+      [id],
+    );
+    const punto = r.rows[0] ?? null;
+    if (punto) {
+      await auditar(c, ctx, 'punto_desactivado', 'punto_reciclaje', id, { estado_operativo: 'fuera_servicio' }, previo.rows[0]);
+    }
+    return punto;
+  });
 }
 
 /** Vuelve a "operativo" un punto fuera de servicio. null si no existe; 409 si no estaba desactivado. */
-export async function reactivarPunto(id: number): Promise<Punto | null> {
-  const r = await pool.query<Punto>(
-    `UPDATE punto_reciclaje AS p SET estado_operativo = 'operativo', actualizado_en = now()
-      WHERE p.punto_reciclaje_id = $1 AND p.estado_operativo::text = 'fuera_servicio'
-      RETURNING ${COLUMNAS_PUNTO}`,
-    [id],
-  );
-  if (r.rows[0]) return r.rows[0];
+export async function reactivarPunto(id: number, ctx: ContextoAuditoria): Promise<Punto | null> {
+  const reactivado = await transaccion(async (c) => {
+    const r = await c.query<Punto>(
+      `UPDATE punto_reciclaje AS p SET estado_operativo = 'operativo', actualizado_en = now()
+        WHERE p.punto_reciclaje_id = $1 AND p.estado_operativo::text = 'fuera_servicio'
+        RETURNING ${COLUMNAS_PUNTO}`,
+      [id],
+    );
+    const punto = r.rows[0] ?? null;
+    if (punto) {
+      await auditar(c, ctx, 'punto_reactivado', 'punto_reciclaje', id, { estado_operativo: 'operativo' }, { estado_operativo: 'fuera_servicio' });
+    }
+    return punto;
+  });
+  if (reactivado) return reactivado;
   if (!(await buscarPunto(id))) return null;
   throw new ErrorApi(409, 'PUNTO_NO_DESACTIVADO', 'El punto no está fuera de servicio');
 }

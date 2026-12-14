@@ -39,8 +39,8 @@ afterAll(async () => {
 });
 
 describe('fuerza bruta distribuida (muchas IPs contra una cuenta)', () => {
-  it('después de 10 contraseñas equivocadas la cuenta se bloquea 15 min, aunque cada intento venga de otra IP', async () => {
-    for (let i = 0; i < 10; i++) {
+  it('después de 5 contraseñas equivocadas la cuenta se bloquea 15 min, aunque cada intento venga de otra IP', async () => {
+    for (let i = 0; i < 5; i++) {
       const r = await post('/auth/login', { correo_electronico: 'victima@rebin.cl', contrasena: `intento-${i}` });
       expect(r.status).toBe(401);
     }
@@ -58,7 +58,7 @@ describe('fuerza bruta distribuida (muchas IPs contra una cuenta)', () => {
   });
 
   it('un correo que no existe se bloquea igual (la respuesta no revela qué cuentas existen)', async () => {
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 5; i++) {
       await post('/auth/login', { correo_electronico: 'nadie@rebin.cl', contrasena: `x${i}` });
     }
     expect((await post('/auth/login', { correo_electronico: 'nadie@rebin.cl', contrasena: 'y' })).status).toBe(429);

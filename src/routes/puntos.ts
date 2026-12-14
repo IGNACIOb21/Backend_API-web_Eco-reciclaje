@@ -1,9 +1,10 @@
 import { Router, type RequestHandler } from 'express';
 import { noEncontrado } from '../lib/errors.js';
-import { requireAuth, requireRol } from '../middleware/auth.js';
+import { contextoDe } from '../lib/auditoria.js';
+import { requireAuth, requerirAdministrador } from '../middleware/auth.js';
+import { limiteAccionesSensibles } from '../middleware/seguridad.js';
 import { validarBody, validarId, validarQuery } from '../middleware/validar.js';
 import * as puntos from '../services/puntos.service.js';
-import { ROLES_ADMIN } from '../lib/roles.js';
 import { idSchema, nuevoPuntoSchema, paginaPublicaSchema } from '../validators/puntos.js';
 
 /** Envuelve un handler async para que sus errores lleguen al manejador central. */
@@ -12,7 +13,8 @@ export const manejar =
   (req, res, next) =>
     void fn(req, res, next).catch(next);
 
-const soloAdmin = [requireAuth, requireRol(...ROLES_ADMIN)];
+// 401 sin sesión, 403 sin rol de administrador, 429 si la cuenta hace demasiadas acciones sensibles seguidas.
+const soloAdmin = [requireAuth, requerirAdministrador, limiteAccionesSensibles];
 
 export const puntosRouter = Router();
 
@@ -68,7 +70,7 @@ puntosRouter.post(
   ...soloAdmin,
   validarBody(nuevoPuntoSchema),
   manejar(async (req, res) => {
-    res.status(201).json({ datos: await puntos.crearPunto(req.body) });
+    res.status(201).json({ datos: await puntos.crearPunto(req.body, contextoDe(req)) });
   }),
 );
 
@@ -76,8 +78,8 @@ puntosRouter.post(
   '/puntos/:id/desactivar',
   ...soloAdmin,
   validarId(idSchema),
-  manejar(async (_req, res) => {
-    const punto = await puntos.desactivarPunto(res.locals.id as number);
+  manejar(async (req, res) => {
+    const punto = await puntos.desactivarPunto(res.locals.id as number, contextoDe(req));
     if (!punto) throw noEncontrado('Punto no encontrado');
     res.json({ datos: punto });
   }),
@@ -87,8 +89,8 @@ puntosRouter.post(
   '/puntos/:id/reactivar',
   ...soloAdmin,
   validarId(idSchema),
-  manejar(async (_req, res) => {
-    const punto = await puntos.reactivarPunto(res.locals.id as number);
+  manejar(async (req, res) => {
+    const punto = await puntos.reactivarPunto(res.locals.id as number, contextoDe(req));
     if (!punto) throw noEncontrado('Punto no encontrado');
     res.json({ datos: punto });
   }),

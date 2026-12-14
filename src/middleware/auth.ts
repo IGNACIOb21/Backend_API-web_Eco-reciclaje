@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { pool } from '../db.js';
 import { noAutenticado, prohibido } from '../lib/errors.js';
+import { ROLES_ADMIN } from '../lib/roles.js';
 import { verificarAcceso, type ClaimsAcceso } from '../lib/tokens.js';
 
 declare global {
@@ -44,3 +45,14 @@ export const requireRol =
       .then((r) => next(r.rowCount ? undefined : prohibido('No tienes permiso para esto')))
       .catch(next);
   };
+
+/**
+ * Exige sesión de administrador (usar después de requireAuth): 401 sin sesión (lo da requireAuth),
+ * 403 si la cuenta no tiene el rol o está desactivada. La base se consulta en CADA petición.
+ *
+ * Aplica la misma regla que la función api_exigir_administrador() de la base (cuenta activa con el rol
+ * "administrador"), pero no la llama: esa función identifica a la persona con auth.uid() de Supabase Auth,
+ * y esta API usa sus propios tokens y se conecta con un rol de servicio, así que auth.uid() sería siempre
+ * nulo y rechazaría a todos. Aquí se comprueba por usuario_id.
+ */
+export const requerirAdministrador = requireRol(...ROLES_ADMIN);

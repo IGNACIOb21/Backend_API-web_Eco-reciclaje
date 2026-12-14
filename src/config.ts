@@ -19,6 +19,17 @@ const esquema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
   // Peticiones por minuto y por IP para toda la API (frena abusos y descargas masivas en bucle).
   LIMITE_GENERAL_POR_MIN: z.coerce.number().int().positive().default(300),
+  // Bloqueo de cuenta: tras LOGIN_MAX_INTENTOS contraseñas incorrectas seguidas, la cuenta queda bloqueada LOGIN_BLOQUEO_MIN minutos.
+  LOGIN_MAX_INTENTOS: z.coerce.number().int().min(3).max(20).default(5),
+  LOGIN_BLOQUEO_MIN: z.coerce.number().int().min(1).max(1440).default(15),
+  // Recuperación de contraseña: minutos de vida del token y URL del panel (el enlace del correo apunta ahí).
+  RECUPERACION_TTL_MIN: z.coerce.number().int().min(5).max(180).default(30),
+  FRONTEND_URL: z
+    .string()
+    .default('http://localhost:5173')
+    .transform((v) => v.trim().replace(/\/$/, '')),
+  // Acciones sensibles (crear/desactivar puntos, gestionar usuarios, cerrar todas las sesiones): máximo por usuario cada 15 min.
+  LIMITE_SENSIBLES_POR_15MIN: z.coerce.number().int().positive().default(30),
   // Correo (verificación de cuenta). Sin SMTP_HOST, en desarrollo se usa Ethereal (correos de mentira).
   SMTP_HOST: z.string().optional().transform((v) => v?.trim() || undefined),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
@@ -33,6 +44,10 @@ const esquema = z.object({
     .transform((v) => v?.trim().replace(/\/$/, '') || undefined)
     .refine((v) => !v || /^https:\/\//.test(v) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(v), 'SUPABASE_URL debe usar https'),
   SUPABASE_PUBLISHABLE_KEY: z.string().optional().transform((v) => v?.trim() || undefined),
+  // Fotos de los depósitos (F2-07 / F3-08): con la clave de servicio, la API firma URLs temporales de Storage.
+  // Es SECRETA: solo va en el .env del servidor, nunca en el panel ni en la app. Sin ella, solo se muestran fotos con URL pública.
+  SUPABASE_SERVICE_ROLE_KEY: z.string().optional().transform((v) => v?.trim() || undefined),
+  FOTOS_URL_MINUTOS: z.coerce.number().int().min(1).max(60).default(10),
   // Correos (separados por coma) que reciben el rol "administrador" al confirmar su correo.
   ADMIN_CORREOS: z
     .string()

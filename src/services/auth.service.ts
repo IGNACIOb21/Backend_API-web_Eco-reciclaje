@@ -5,9 +5,20 @@ import { config } from '../config.js';
 import { pool, transaccion, type Consulta } from '../db.js';
 import { conflicto, ErrorApi, noAutenticado, noEncontrado, prohibido } from '../lib/errors.js';
 import { firmarAcceso, generarRefresh, hashRefresh } from '../lib/tokens.js';
-import { enviarCodigoVerificacion } from '../lib/correo.js';
+import { enviarCodigoVerificacion, enviarRecuperacion } from '../lib/correo.js';
 import { supabaseConfigurado, verificarEnSupabase } from '../lib/supabase.js';
-import type { LoginInput, RegistroInput, VerificarInput } from '../validators/auth.js';
+import { auditar, type ContextoAuditoria } from '../lib/auditoria.js';
+import {
+  contrasenaDebil,
+  MENSAJE_CONTRASENA_DEBIL,
+  type LoginInput,
+  type RegistroInput,
+  type RestablecerInput,
+  type VerificarInput,
+} from '../validators/auth.js';
+
+/** Mismo mensaje del límite por cuenta de la ruta: bloqueada o limitada se ve igual desde afuera. */
+export const MENSAJE_CUENTA_BLOQUEADA = `Demasiados intentos fallidos para esta cuenta. Espera ${config.LOGIN_BLOQUEO_MIN} minutos e inténtalo de nuevo`;
 
 // argon2id con los parámetros recomendados por OWASP (19 MiB, 2 pasadas, 1 hilo).
 const OPCIONES_ARGON = { type: argon2.argon2id as 2, memoryCost: 19456, timeCost: 2, parallelism: 1 };
@@ -314,10 +325,13 @@ export async function reenviarCodigo(correo: string): Promise<void> {
 // antigua validada en Supabase). Así el tiempo de respuesta no revela qué correos existen ni cuáles son antiguos.
 const PAUSA_MINIMA_FALLO_MS = config.NODE_ENV === 'test' ? 0 : 1500;
 
-export async function iniciarSesion(input: LoginInput): Promise<{ usuario: UsuarioPublico; sesion: Sesion }> {
+export async function iniciarSesion(
+  input: LoginInput,
+  ctx: ContextoAuditoria = { usuarioId: null },
+): Promise<{ usuario: UsuarioPublico; sesion: Sesion }> {
   const inicio = Date.now();
   try {
-    return await iniciarSesionSinPausa(input);
+    return await iniciarSesionSinPausa(input, ctx);
   } catch (e) {
     const falta = inicio + PAUSA_MINIMA_FALLO_MS - Date.now();
     if (falta > 0) await new Promise((r) => setTimeout(r, falta));
@@ -325,8 +339,34 @@ export async function iniciarSesion(input: LoginInput): Promise<{ usuario: Usuar
   }
 }
 
+/**
+ * Suma un intento fallido a la cuenta, de forma atómica (un solo UPDATE: si llegan muchos intentos a la vez no se
+ * pierde ninguno). Al llegar a LOGIN_MAX_INTENTOS la cuenta queda bloqueada LOGIN_BLOQUEO_MIN minutos.
+ * Si el bloqueo anterior ya venció, la cuenta empieza a contar de nuevo desde 1.
+ */
+async function registrarIntentoFallido(usuarioId: number, ctx: ContextoAuditoria): Promise<void> {
+  const nuevo = `CASE WHEN bloqueado_hasta IS NOT NULL AND bloqueado_hasta <= now() THEN 1
+                      ELSE coalesce(intentos_fallidos, 0) + 1 END`;
+  const r = await pool.query<{ intentos_fallidos: number; bloqueada: boolean }>(
+    `UPDATE usuario
+        SET intentos_fallidos = ${nuevo},
+            bloqueado_hasta = CASE WHEN ${nuevo} >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END
+      WHERE usuario_id = $1
+      RETURNING intentos_fallidos, (bloqueado_hasta IS NOT NULL) AS bloqueada`,
+    [usuarioId, config.LOGIN_MAX_INTENTOS, config.LOGIN_BLOQUEO_MIN],
+  );
+  const fila = r.rows[0];
+  if (fila?.bloqueada && fila.intentos_fallidos === config.LOGIN_MAX_INTENTOS) {
+    await auditar(pool, { ...ctx, usuarioId }, 'cuenta_bloqueada', 'usuario', usuarioId, {
+      intentos: fila.intentos_fallidos,
+      minutos: config.LOGIN_BLOQUEO_MIN,
+    });
+  }
+}
+
 async function iniciarSesionSinPausa(
   input: LoginInput,
+  ctx: ContextoAuditoria,
 ): Promise<{ usuario: UsuarioPublico; sesion: Sesion }> {
   const r = await pool.query<{
     usuario_id: number;
@@ -336,18 +376,30 @@ async function iniciarSesionSinPausa(
     activo: boolean | null;
     correo_verificado_en: Date | null;
     auth_id: string | null;
+    intentos_fallidos: number;
+    bloqueado_hasta: Date | null;
   }>(
     `SELECT u.usuario_id, u.nombre_usuario, u.correo_electronico, u.contrasena_hash, u.activo, u.correo_verificado_en,
+            coalesce(u.intentos_fallidos, 0) AS intentos_fallidos, u.bloqueado_hasta,
             to_jsonb(u) ->> 'auth_id' AS auth_id
        FROM usuario u WHERE lower(u.correo_electronico) = $1`,
     [input.correo_electronico],
   );
   const u = r.rows[0];
 
+  // Cuenta bloqueada por intentos fallidos: ni con la contraseña correcta se entra hasta que venza el bloqueo.
+  // La respuesta es la misma que la del límite por correo, así no se distingue si la cuenta existe.
+  if (u?.bloqueado_hasta && u.bloqueado_hasta.getTime() > Date.now()) {
+    throw new ErrorApi(429, 'DEMASIADOS_INTENTOS', MENSAJE_CUENTA_BLOQUEADA);
+  }
+
   // Cuenta antigua de Supabase Auth (login de la versión anterior): aún no tiene contraseña propia.
   if (u && !u.contrasena_hash && u.auth_id && supabaseConfigurado()) {
     const cuenta = await verificarEnSupabase(input.correo_electronico, input.contrasena);
-    if (!cuenta || cuenta.id !== u.auth_id) throw noAutenticado('Correo o contraseña incorrectos');
+    if (!cuenta || cuenta.id !== u.auth_id) {
+      await registrarIntentoFallido(u.usuario_id, ctx);
+      throw noAutenticado('Correo o contraseña incorrectos');
+    }
     if (!u.activo) throw prohibido('La cuenta está desactivada');
     // La contraseña es correcta: se guarda como propia (argon2id). Desde ahora entra sin pasar por Supabase.
     const hash = await argon2.hash(input.contrasena, OPCIONES_ARGON);
@@ -366,7 +418,10 @@ async function iniciarSesionSinPausa(
     const valido = await argon2
       .verify(u?.contrasena_hash ?? (await obtenerHashFalso()), input.contrasena)
       .catch(() => false);
-    if (!u || !u.contrasena_hash || !valido) throw noAutenticado('Correo o contraseña incorrectos');
+    if (!u || !u.contrasena_hash || !valido) {
+      if (u) await registrarIntentoFallido(u.usuario_id, ctx);
+      throw noAutenticado('Correo o contraseña incorrectos');
+    }
   }
 
   if (!u.activo) throw prohibido('La cuenta está desactivada');
@@ -374,6 +429,10 @@ async function iniciarSesionSinPausa(
     throw new ErrorApi(403, 'CORREO_NO_VERIFICADO', 'Falta verificar tu correo. Revisa tu bandeja o pide un código nuevo');
   }
 
+  // Entró bien: el contador de intentos vuelve a cero.
+  if (u.intentos_fallidos > 0 || u.bloqueado_hasta) {
+    await pool.query('UPDATE usuario SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE usuario_id = $1', [u.usuario_id]);
+  }
   const sesion = await emitirSesion(pool, u.usuario_id, { dispositivo: input.identificador_dispositivo });
   return {
     usuario: {
@@ -384,6 +443,88 @@ async function iniciarSesionSinPausa(
     },
     sesion,
   };
+}
+
+// ---------- Recuperar y restablecer contraseña ----------
+const RECUPERACION_ESPERA_S = 60;
+const hashTokenRecuperacion = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
+
+/**
+ * Envía un enlace para elegir contraseña nueva. Responde igual exista o no el correo (no revela qué correos
+ * están registrados): si la cuenta no existe, no está verificada o está desactivada, simplemente no pasa nada.
+ * El token es aleatorio (256 bits), sirve una sola vez, y en la base solo queda su hash.
+ */
+export async function solicitarRecuperacion(correo: string, ctx: ContextoAuditoria): Promise<void> {
+  const r = await pool.query<{ usuario_id: number; nombre_usuario: string; segundos: number | null }>(
+    `SELECT u.usuario_id, u.nombre_usuario,
+            (SELECT extract(epoch FROM now() - max(t.creado_en))::float8
+               FROM token_recuperacion t WHERE t.usuario_id = u.usuario_id) AS segundos
+       FROM usuario u
+      WHERE lower(u.correo_electronico) = $1 AND u.activo IS TRUE AND u.correo_verificado_en IS NOT NULL`,
+    [correo],
+  );
+  const u = r.rows[0];
+  if (!u) return;
+  if (u.segundos !== null && u.segundos < RECUPERACION_ESPERA_S) return; // pidió hace poco: se ignora en silencio
+
+  const token = crypto.randomBytes(32).toString('base64url');
+  await transaccion(async (c) => {
+    await c.query('UPDATE token_recuperacion SET usado = true WHERE usuario_id = $1 AND NOT usado', [u.usuario_id]);
+    await c.query(
+      `INSERT INTO token_recuperacion (usuario_id, token_hash, expira_en)
+       VALUES ($1, $2, now() + make_interval(mins => $3))`,
+      [u.usuario_id, hashTokenRecuperacion(token), config.RECUPERACION_TTL_MIN],
+    );
+    await auditar(c, { ...ctx, usuarioId: u.usuario_id }, 'recuperacion_solicitada', 'usuario', u.usuario_id);
+  });
+
+  // El envío va "por detrás" para que la respuesta tarde lo mismo exista o no el correo.
+  const enlace = `${config.FRONTEND_URL}/restablecer-contrasena#token=${token}`;
+  void enviarRecuperacion(correo, u.nombre_usuario, token, enlace, config.RECUPERACION_TTL_MIN).catch((err) =>
+    console.error('No se pudo enviar el correo de recuperación:', (err as Error).message),
+  );
+}
+
+/**
+ * Cambia la contraseña con el token del correo. El token se gasta al usarlo; además se anulan los demás
+ * tokens pendientes, se cierran todas las sesiones de la cuenta y se quita cualquier bloqueo por intentos.
+ * Una contraseña débil se rechaza SIN gastar el token (la persona puede elegir otra).
+ */
+export async function restablecerContrasena(input: RestablecerInput, ctx: ContextoAuditoria): Promise<void> {
+  const resultado = await transaccion(async (c) => {
+    const t = await c.query<{
+      usuario_id: number;
+      nombre_usuario: string;
+      correo_electronico: string | null;
+      activo: boolean | null;
+    }>(
+      `SELECT t.usuario_id, u.nombre_usuario, u.correo_electronico, u.activo
+         FROM token_recuperacion t JOIN usuario u ON u.usuario_id = t.usuario_id
+        WHERE t.token_hash = $1 AND NOT t.usado AND t.expira_en > now()
+          FOR UPDATE OF t`,
+      [hashTokenRecuperacion(input.token)],
+    );
+    const fila = t.rows[0];
+    if (!fila || !fila.activo) return 'invalido' as const;
+    if (contrasenaDebil(input.contrasena_nueva, fila.nombre_usuario, fila.correo_electronico)) return 'debil' as const;
+
+    const hash = await argon2.hash(input.contrasena_nueva, OPCIONES_ARGON);
+    await c.query(
+      'UPDATE usuario SET contrasena_hash = $2, intentos_fallidos = 0, bloqueado_hasta = NULL WHERE usuario_id = $1',
+      [fila.usuario_id, hash],
+    );
+    await c.query('UPDATE token_recuperacion SET usado = true WHERE usuario_id = $1 AND NOT usado', [fila.usuario_id]);
+    await c.query('UPDATE refresh_token SET revocado = true WHERE usuario_id = $1 AND NOT revocado', [fila.usuario_id]);
+    await auditar(c, { ...ctx, usuarioId: fila.usuario_id }, 'contrasena_restablecida', 'usuario', fila.usuario_id);
+    return 'ok' as const;
+  });
+
+  if (resultado === 'debil') {
+    throw new ErrorApi(422, 'DATOS_INVALIDOS', 'Hay datos que corregir', { contrasena_nueva: [MENSAJE_CONTRASENA_DEBIL] });
+  }
+  if (resultado === 'invalido') {
+    throw new ErrorApi(422, 'TOKEN_INVALIDO', 'El enlace no es válido o venció. Pide uno nuevo');
+  }
 }
 
 /**
@@ -444,10 +585,11 @@ export async function cerrarSesion(refreshToken: string): Promise<void> {
   );
 }
 
-export async function cerrarTodasLasSesiones(usuarioId: number): Promise<void> {
-  await pool.query('UPDATE refresh_token SET revocado = true WHERE usuario_id = $1 AND NOT revocado', [
-    usuarioId,
-  ]);
+export async function cerrarTodasLasSesiones(usuarioId: number, ctx?: ContextoAuditoria): Promise<void> {
+  await transaccion(async (c) => {
+    await c.query('UPDATE refresh_token SET revocado = true WHERE usuario_id = $1 AND NOT revocado', [usuarioId]);
+    if (ctx) await auditar(c, ctx, 'sesiones_cerradas', 'usuario', usuarioId);
+  });
 }
 
 export async function perfil(usuarioId: number): Promise<UsuarioPublico> {

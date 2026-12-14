@@ -12,6 +12,7 @@
     "start": "node dist/src/index.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "audit": "npm audit --audit-level=high",
     "db:migrate": "tsx scripts/migrar.ts",
     "db:seed-admin": "tsx scripts/seed-admin.ts",
     "smtp:probar": "tsx scripts/testEmail.ts"
@@ -22,6 +23,7 @@
     "dotenv": "^18.0.10",
     "express": "^4.22.3",
     "express-rate-limit": "^8.7.5",
+    "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^10.6.1",
     "pg": "^8.23.1",

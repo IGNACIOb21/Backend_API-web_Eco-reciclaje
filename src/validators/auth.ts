@@ -24,6 +24,20 @@ const CONTRASENAS_COMUNES = new Set([
   'teamo123', 'chile123', 'santiago', 'rebin123', 'rebin1234', 'reciclaje', 'reciclar', 'ecologia',
 ]);
 
+export const MENSAJE_CONTRASENA_DEBIL = 'Esa contraseña es muy fácil de adivinar. Usa una frase o combina palabras y números';
+
+/** Contraseñas fáciles de adivinar (recomendación OWASP: lista de comunes, sin reglas de "mezcla"). */
+export function contrasenaDebil(contrasena: string, nombreUsuario?: string, correoElectronico?: string | null): boolean {
+  const clave = contrasena.toLowerCase();
+  const correo = correoElectronico?.toLowerCase();
+  return (
+    CONTRASENAS_COMUNES.has(clave) ||
+    /^(.)\1+$/.test(clave) || // "aaaaaaaa"
+    (!!nombreUsuario && clave === nombreUsuario.toLowerCase()) ||
+    (!!correo && (clave === correo || clave === correo.split('@')[0]))
+  );
+}
+
 export const registroSchema = z
   .object({
     nombre_usuario: z
@@ -38,19 +52,8 @@ export const registroSchema = z
   })
   // Contraseñas fáciles de adivinar (recomendación OWASP: lista de contraseñas comunes, sin reglas de "mezcla").
   .superRefine((d, ctx) => {
-    const clave = d.contrasena.toLowerCase();
-    const debil =
-      CONTRASENAS_COMUNES.has(clave) ||
-      /^(.)\1+$/.test(clave) || // "aaaaaaaa"
-      clave === d.nombre_usuario.toLowerCase() ||
-      clave === d.correo_electronico ||
-      clave === d.correo_electronico.split('@')[0];
-    if (debil) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['contrasena'],
-        message: 'Esa contraseña es muy fácil de adivinar. Usa una frase o combina palabras y números',
-      });
+    if (contrasenaDebil(d.contrasena, d.nombre_usuario, d.correo_electronico)) {
+      ctx.addIssue({ code: 'custom', path: ['contrasena'], message: MENSAJE_CONTRASENA_DEBIL });
     }
   });
 
@@ -92,6 +95,17 @@ export const verificarSchema = z.object({
 
 export const reenviarSchema = z.object({ correo_electronico: correo });
 
+export const recuperarSchema = z.object({ correo_electronico: correo });
+
+export const restablecerSchema = z.object({
+  token: z.string({ error: 'Falta el token' }).trim().min(20, 'Token inválido').max(100, 'Token inválido'),
+  contrasena_nueva: z
+    .string({ error: 'La contraseña es obligatoria' })
+    .min(8, 'La contraseña debe tener al menos 8 caracteres')
+    .max(128, 'La contraseña es demasiado larga'),
+});
+
 export type RegistroInput = z.infer<typeof registroSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type VerificarInput = z.infer<typeof verificarSchema>;
+export type RestablecerInput = z.infer<typeof restablecerSchema>;
