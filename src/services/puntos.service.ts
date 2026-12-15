@@ -52,7 +52,7 @@ export async function materialesDelPunto(id: number) {
 export async function listarMateriales() {
   const r = await pool.query(
     `SELECT categoria_residuo_id, codigo, nombre_categoria, codigo_color, descripcion_categoria, destino_reciclaje
-       FROM categoria_residuo ORDER BY nombre_categoria LIMIT 100`,
+       FROM categoria_residuo WHERE activo ORDER BY nombre_categoria LIMIT 100`,
   );
   return r.rows;
 }
@@ -60,7 +60,7 @@ export async function listarMateriales() {
 export async function listarEntidades() {
   const r = await pool.query(
     `SELECT entidad_administradora_id, nombre_entidad, tipo_entidad::text AS tipo_entidad
-       FROM entidad_administradora ORDER BY nombre_entidad LIMIT 100`,
+       FROM entidad_administradora WHERE activo ORDER BY nombre_entidad LIMIT 100`,
   );
   return r.rows;
 }
@@ -72,11 +72,11 @@ const datosInvalidos = () =>
 
 export async function crearPunto(p: NuevoPunto, ctx: ContextoAuditoria): Promise<Punto & { materiales: number[] }> {
   return transaccion(async (c) => {
-    const entidad = await c.query('SELECT 1 FROM entidad_administradora WHERE entidad_administradora_id = $1', [
+    const entidad = await c.query('SELECT 1 FROM entidad_administradora WHERE entidad_administradora_id = $1 AND activo', [
       p.entidad_administradora_id,
     ]);
     const materiales = await c.query<{ n: number }>(
-      'SELECT count(*)::int AS n FROM categoria_residuo WHERE categoria_residuo_id = ANY($1::int[])',
+      'SELECT count(*)::int AS n FROM categoria_residuo WHERE categoria_residuo_id = ANY($1::int[]) AND activo',
       [p.materiales],
     );
     if (!entidad.rowCount || materiales.rows[0]!.n !== p.materiales.length) throw datosInvalidos();
@@ -165,13 +165,15 @@ export async function listarPuntosPanel(f: FiltrosPuntos) {
     f.comuna ?? null,
     f.categoria_residuo_id ?? null,
     f.buscar ? `%${escaparLike(f.buscar)}%` : null,
+    f.entidad_administradora_id ?? null,
   ];
   const filtro = `
     WHERE ($1::text IS NULL OR p.estado_operativo::text = $1)
       AND ($2::text IS NULL OR p.comuna = $2)
       AND ($3::int IS NULL OR EXISTS (SELECT 1 FROM punto_categoria pc
                                        WHERE pc.punto_reciclaje_id = p.punto_reciclaje_id AND pc.categoria_residuo_id = $3))
-      AND ($4::text IS NULL OR (p.nombre_punto || ' ' || coalesce(p.direccion_completa, '')) ILIKE $4)`;
+       AND ($4::text IS NULL OR (p.nombre_punto || ' ' || coalesce(p.direccion_completa, '')) ILIKE $4)
+       AND ($5::int IS NULL OR p.entidad_administradora_id = $5)`;
 
   // Las tres consultas son independientes: van en paralelo (cada una usa su propia conexión del pool).
   const total = pool.query<{ total: number }>(
@@ -197,7 +199,7 @@ export async function listarPuntosPanel(f: FiltrosPuntos) {
        LEFT JOIN entidad_administradora e ON e.entidad_administradora_id = p.entidad_administradora_id
        ${filtro}
       ORDER BY ${ORDEN_SQL[f.orden]}, p.punto_reciclaje_id
-      LIMIT $5 OFFSET $6`,
+       LIMIT $6 OFFSET $7`,
     [...parametros, f.por_pagina, (f.pagina - 1) * f.por_pagina],
   );
   // Totales de toda la red (sin filtros) para las tarjetas de resumen del panel.
@@ -217,22 +219,26 @@ export async function listarPuntosPanel(f: FiltrosPuntos) {
 
 export async function listarCategoriasPanel() {
   const r = await pool.query(
-    `SELECT categoria_residuo_id, nombre_categoria AS nombre, coalesce(codigo_color, '#888888') AS codigo_color
+    `SELECT categoria_residuo_id, nombre_categoria AS nombre, codigo, icono, activo,
+            descripcion_categoria, destino_reciclaje, coalesce(codigo_color, '#888888') AS codigo_color
        FROM categoria_residuo ORDER BY nombre_categoria`,
   );
   return r.rows;
 }
 
-export async function listarEntidadesPanel(pagina: number, porPagina: number) {
-  const totalP = pool.query<{ total: number }>('SELECT count(*)::int AS total FROM entidad_administradora');
-  // "activo" puede no existir en todas las bases: si falta, la entidad se considera activa.
+export async function listarEntidadesPanel(pagina: number, porPagina: number, buscar?: string) {
+  const filtro = `WHERE ($1::text IS NULL OR e.nombre_entidad ILIKE $1 ESCAPE '\\')`;
+  const parametros = [buscar ? `%${escaparLike(buscar)}%` : null];
+  const totalP = pool.query<{ total: number }>(
+    `SELECT count(*)::int AS total FROM entidad_administradora e ${filtro}`, parametros);
   const filas = pool.query(
     `SELECT e.entidad_administradora_id, e.nombre_entidad AS nombre, e.tipo_entidad::text AS tipo_entidad,
-            coalesce((to_jsonb(e) ->> 'activo')::boolean, true) AS activo
+             e.correo_contacto, e.activo
        FROM entidad_administradora e
-      ORDER BY e.nombre_entidad, e.entidad_administradora_id
-      LIMIT $1 OFFSET $2`,
-    [porPagina, (pagina - 1) * porPagina],
+       ${filtro}
+       ORDER BY e.nombre_entidad, e.entidad_administradora_id
+       LIMIT $2 OFFSET $3`,
+     [...parametros, porPagina, (pagina - 1) * porPagina],
   );
   const [total, r] = await Promise.all([totalP, filas]);
   return { datos: r.rows, paginacion: { pagina, por_pagina: porPagina, total: total.rows[0]!.total } };
